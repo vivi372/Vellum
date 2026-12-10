@@ -15,6 +15,15 @@ pub enum AppError {
     #[error("세션을 찾을 수 없습니다: {0}")]
     SessionNotFound(String),
 
+    #[error("Gemini API 키가 설정되지 않았거나 유효하지 않습니다: {0}")]
+    ChatApiKeyMissing(String),
+
+    #[error("채팅 스트리밍이 중단되었습니다: {0}")]
+    ChatStreamInterrupted(String),
+
+    #[error("잘못된 채팅 요청입니다: {0}")]
+    ChatInvalidInput(String),
+
     #[error("데이터베이스 초기화에 실패했습니다: {0}")]
     DbInitFailed(String),
 
@@ -33,6 +42,9 @@ impl AppError {
     pub fn code(&self) -> &'static str {
         match self {
             AppError::SessionNotFound(_) => "SESSION_TOAST_NOT_FOUND",
+            AppError::ChatApiKeyMissing(_) => "CHAT_MODAL_API_KEY_MISSING",
+            AppError::ChatStreamInterrupted(_) => "CHAT_TOAST_STREAM_INTERRUPTED",
+            AppError::ChatInvalidInput(_) => "CHAT_TOAST_INVALID_INPUT",
             AppError::DbInitFailed(_) => "DB_MODAL_INIT_FAILED",
             AppError::DbQueryFailed(_) => "DB_MODAL_QUERY_FAILED",
             AppError::StoreReadFailed(_) => "SETTINGS_TOAST_STORE_READ_FAILED",

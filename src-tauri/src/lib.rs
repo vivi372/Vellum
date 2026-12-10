@@ -8,6 +8,7 @@ pub mod shared;
 use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
+use crate::domains::chat::controller::{abort_chat, get_messages, send_chat_message};
 use crate::domains::session::controller::{create_session, delete_session, get_sessions};
 use crate::shared::db::DbPool;
 use crate::shared::state::AppState;
@@ -50,7 +51,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             create_session,
             get_sessions,
-            delete_session
+            delete_session,
+            send_chat_message,
+            abort_chat,
+            get_messages
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

@@ -1,0 +1,35 @@
+import { invokeCommand } from "../../../shared/api/tauriClient";
+import type {
+  AbortChatRequest,
+  GetMessagesRequest,
+  GetMessagesResponse,
+  SendChatMessageRequest,
+} from "../types/chat";
+
+/** 백엔드 Gemini SSE 스트리밍 및 에이전트 루프를 시작합니다. */
+export async function sendChatMessage(
+  payload: SendChatMessageRequest
+): Promise<void> {
+  return invokeCommand<void>("send_chat_message", {
+    sessionId: payload.sessionId,
+    message: payload.message,
+  });
+}
+
+/** 진행 중인 세션의 스트리밍을 즉시 중단합니다. */
+export async function abortChat(payload: AbortChatRequest): Promise<void> {
+  return invokeCommand<void>("abort_chat", {
+    sessionId: payload.sessionId,
+  });
+}
+
+/** 커서 기반 페이징으로 세션의 메시지 목록을 조회합니다. */
+export async function getMessages(
+  payload: GetMessagesRequest
+): Promise<GetMessagesResponse> {
+  return invokeCommand<GetMessagesResponse>("get_messages", {
+    sessionId: payload.sessionId,
+    limit: payload.limit,
+    beforeCreatedAt: payload.beforeCreatedAt,
+  });
+}

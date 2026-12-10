@@ -1,5 +1,6 @@
 # Unit 진행 중 임시 명세 (커밋 제외)
 CURRENT_UNIT_SPEC.md
+CURRENT_TEST_SPEC.md
 
 # Rust / Tauri 빌드 산출물
 src-tauri/target/

@@ -5,6 +5,7 @@ export const TAURI_EVENTS = {
   CHAT_MCP_APPROVAL_REQUEST: "chat:mcp_approval_request",
   CHAT_PREVIEW_TRIGGER: "chat:preview_trigger",
   CHAT_DONE: "chat:done",
+  CHAT_ERROR: "chat:error",
 } as const;
 
 /** 지원 모델 상수 */

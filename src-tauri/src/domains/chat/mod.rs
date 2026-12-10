@@ -1,1 +1,5 @@
-// Unit 2 이후 구현 예정 (채팅 도메인 골격)
+pub mod controller;
+pub mod helper;
+pub mod model;
+pub mod repository;
+pub mod service;

@@ -1,0 +1,332 @@
+use std::time::Instant;
+
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::domains::chat::model::ChatMessage;
+use crate::shared::error::AppError;
+
+/// 지정된 `session_id`가 `sessions` 테이블에 존재하는지 확인하고 `context_anchor_at`을 반환합니다.
+pub fn get_session_anchor(
+    conn: &Connection,
+    session_id: &str,
+) -> Result<Option<Option<i64>>, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT context_anchor_at FROM sessions",
+        session_id = %session_id,
+        "세션 존재 및 앵커 조회 시작"
+    );
+
+    let result = conn
+        .query_row(
+            "SELECT context_anchor_at FROM sessions WHERE id = ?1",
+            params![session_id],
+            |row| row.get::<_, Option<i64>>(0),
+        )
+        .optional()
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(anchor) => tracing::info!(
+            target: "vellum::repository",
+            query = "SELECT context_anchor_at FROM sessions",
+            session_id = %session_id,
+            found = anchor.is_some(),
+            elapsed_ms = elapsed_ms,
+            "세션 존재 및 앵커 조회 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "SELECT context_anchor_at FROM sessions",
+            session_id = %session_id,
+            elapsed_ms = elapsed_ms,
+            "세션 존재 및 앵커 조회 실패: {err}"
+        ),
+    }
+
+    result
+}
+
+/// `messages` 테이블에 새 메시지 레코드를 삽입합니다.
+pub fn insert_message(conn: &Connection, msg: &ChatMessage) -> Result<(), AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "INSERT INTO messages",
+        message_id = %msg.id,
+        session_id = %msg.session_id,
+        role = %msg.role,
+        content_len = msg.content.len(),
+        "SQLite 메시지 삽입 시작"
+    );
+
+    let result = conn.execute(
+        "INSERT INTO messages (id, session_id, role, content, tool_meta, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            msg.id,
+            msg.session_id,
+            msg.role,
+            msg.content,
+            msg.tool_meta,
+            msg.created_at,
+        ],
+    );
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(affected) => {
+            tracing::info!(
+                target: "vellum::repository",
+                query = "INSERT INTO messages",
+                message_id = %msg.id,
+                affected = affected,
+                elapsed_ms = elapsed_ms,
+                "SQLite 메시지 삽입 완료"
+            );
+            Ok(())
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::repository",
+                query = "INSERT INTO messages",
+                message_id = %msg.id,
+                elapsed_ms = elapsed_ms,
+                "SQLite 메시지 삽입 실패: {err}"
+            );
+            Err(AppError::from(err))
+        }
+    }
+}
+
+/// 세션의 `updated_at` 타임스탬프를 갱신합니다.
+pub fn touch_session_updated_at(
+    conn: &Connection,
+    session_id: &str,
+    updated_at: i64,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let result = conn.execute(
+        "UPDATE sessions SET updated_at = ?2 WHERE id = ?1",
+        params![session_id, updated_at],
+    );
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(affected) => {
+            tracing::info!(
+                target: "vellum::repository",
+                query = "UPDATE sessions SET updated_at",
+                session_id = %session_id,
+                affected = affected,
+                elapsed_ms = elapsed_ms,
+                "세션 updated_at 갱신 완료"
+            );
+            Ok(())
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::repository",
+                query = "UPDATE sessions SET updated_at",
+                session_id = %session_id,
+                elapsed_ms = elapsed_ms,
+                "세션 updated_at 갱신 실패: {err}"
+            );
+            Err(AppError::from(err))
+        }
+    }
+}
+
+/// 커서 기반 페이징으로 `before_created_at` 이전 메시지를 최신순으로 최대 `fetch_limit`건 조회합니다.
+pub fn fetch_messages_page(
+    conn: &Connection,
+    session_id: &str,
+    fetch_limit: usize,
+    before_created_at: Option<i64>,
+) -> Result<Vec<ChatMessage>, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT messages (paged)",
+        session_id = %session_id,
+        fetch_limit = fetch_limit,
+        before_created_at = ?before_created_at,
+        "SQLite 메시지 페이징 조회 시작"
+    );
+
+    let result = (|| -> Result<Vec<ChatMessage>, AppError> {
+        let mut stmt = conn.prepare(
+            "SELECT id, session_id, role, content, tool_meta, created_at
+             FROM messages
+             WHERE session_id = ?1
+               AND (?2 IS NULL OR created_at < ?2)
+             ORDER BY created_at DESC, rowid DESC
+             LIMIT ?3",
+        )?;
+
+        let rows = stmt.query_map(
+            params![session_id, before_created_at, fetch_limit as i64],
+            |row| {
+                Ok(ChatMessage {
+                    id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    role: row.get(2)?,
+                    content: row.get(3)?,
+                    tool_meta: row.get(4)?,
+                    created_at: row.get(5)?,
+                })
+            },
+        )?;
+
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    })();
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(list) => tracing::info!(
+            target: "vellum::repository",
+            query = "SELECT messages (paged)",
+            session_id = %session_id,
+            count = list.len(),
+            elapsed_ms = elapsed_ms,
+            "SQLite 메시지 페이징 조회 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "SELECT messages (paged)",
+            session_id = %session_id,
+            elapsed_ms = elapsed_ms,
+            "SQLite 메시지 페이징 조회 실패: {err}"
+        ),
+    }
+
+    result
+}
+
+/// 동일 `created_at` 경계 그룹이 페이지 사이에서 잘리지 않도록 특정 타임스탬프의 나머지 메시지를 조회합니다.
+pub fn fetch_messages_at_timestamp(
+    conn: &Connection,
+    session_id: &str,
+    created_at: i64,
+) -> Result<Vec<ChatMessage>, AppError> {
+    let started = Instant::now();
+    let result = (|| -> Result<Vec<ChatMessage>, AppError> {
+        let mut stmt = conn.prepare(
+            "SELECT id, session_id, role, content, tool_meta, created_at
+             FROM messages
+             WHERE session_id = ?1 AND created_at = ?2
+             ORDER BY created_at DESC, rowid DESC",
+        )?;
+
+        let rows = stmt.query_map(params![session_id, created_at], |row| {
+            Ok(ChatMessage {
+                id: row.get(0)?,
+                session_id: row.get(1)?,
+                role: row.get(2)?,
+                content: row.get(3)?,
+                tool_meta: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    })();
+
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT messages (tie_group)",
+        session_id = %session_id,
+        created_at = created_at,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "동일 타임스탬프 경계 메시지 조회 완료"
+    );
+    result
+}
+
+/// 지정된 `created_at` 이전 메시지가 더 존재하는지 여부를 반환합니다.
+pub fn has_messages_before(
+    conn: &Connection,
+    session_id: &str,
+    created_at: i64,
+) -> Result<bool, AppError> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE session_id = ?1 AND created_at < ?2)",
+        params![session_id, created_at],
+        |row| row.get(0),
+    )?;
+    Ok(exists)
+}
+
+/// Gemini API 컨텍스트 조립용으로 `context_anchor_at` 이후의 텍스트(`user`, `model`) 대화만 오름차순 조회합니다.
+pub fn fetch_context_history(
+    conn: &Connection,
+    session_id: &str,
+    context_anchor_at: Option<i64>,
+) -> Result<Vec<ChatMessage>, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT messages (context)",
+        session_id = %session_id,
+        context_anchor_at = ?context_anchor_at,
+        "API 컨텍스트 히스토리 조회 시작"
+    );
+
+    let result = (|| -> Result<Vec<ChatMessage>, AppError> {
+        let mut stmt = conn.prepare(
+            "SELECT id, session_id, role, content, tool_meta, created_at
+             FROM messages
+             WHERE session_id = ?1
+               AND role IN ('user', 'model')
+               AND (?2 IS NULL OR created_at >= ?2)
+             ORDER BY created_at ASC, rowid ASC",
+        )?;
+
+        let rows = stmt.query_map(params![session_id, context_anchor_at], |row| {
+            Ok(ChatMessage {
+                id: row.get(0)?,
+                session_id: row.get(1)?,
+                role: row.get(2)?,
+                content: row.get(3)?,
+                tool_meta: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    })();
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(list) => tracing::info!(
+            target: "vellum::repository",
+            query = "SELECT messages (context)",
+            session_id = %session_id,
+            count = list.len(),
+            elapsed_ms = elapsed_ms,
+            "API 컨텍스트 히스토리 조회 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "SELECT messages (context)",
+            session_id = %session_id,
+            elapsed_ms = elapsed_ms,
+            "API 컨텍스트 히스토리 조회 실패: {err}"
+        ),
+    }
+
+    result
+}

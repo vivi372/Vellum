@@ -14,6 +14,15 @@ export function registerErrorNotifier(handler: ErrorNotificationHandler | null):
   errorNotifier = handler;
 }
 
+/** 비동기 이벤트(`chat:error` 등) 또는 IPC 실패 에러를 UX 태그 규칙에 따라 알림 핸들러로 전달합니다. */
+export function notifyInvokeError(error: InvokeError): void {
+  if (!errorNotifier) {
+    return;
+  }
+  const uxTag = parseUxTag(error.code);
+  errorNotifier(uxTag, error);
+}
+
 /** `[도메인]_[UX태그]_[상세원인]` 형식의 에러 코드에서 UX 태그를 추출합니다. */
 export function parseUxTag(code: string): UxTag {
   const parts = code.toUpperCase().split("_");
