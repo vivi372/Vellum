@@ -13,6 +13,7 @@ import type {
 export interface UseChatStreamOptions {
   sessionId: string | null;
   onStreamDone?: (finalText: string, cachedContentTokenCount?: number | null) => void;
+  onStreamError?: () => void;
 }
 
 export interface UseChatStreamResult {
@@ -21,7 +22,7 @@ export interface UseChatStreamResult {
   toolStatuses: ChatToolStatusPayload[];
   cachedContentTokenCount: number | null;
   totalCachedTokens: number;
-  sendMessage: (message: string) => Promise<void>;
+  sendMessage: (message: string, overrideSessionId?: string) => Promise<void>;
   abortStream: () => Promise<void>;
 }
 
@@ -31,6 +32,7 @@ export interface UseChatStreamResult {
 export function useChatStream({
   sessionId,
   onStreamDone,
+  onStreamError,
 }: UseChatStreamOptions): UseChatStreamResult {
   const [streamingText, setStreamingText] = useState<string>("");
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
@@ -39,11 +41,26 @@ export function useChatStream({
   const [totalCachedTokens, setTotalCachedTokens] = useState<number>(0);
 
   const streamingTextRef = useRef<string>("");
+  const prevSessionIdRef = useRef<string | null>(sessionId);
+  const activeSendSessionRef = useRef<string | null>(null);
   const onStreamDoneRef = useRef(onStreamDone);
   onStreamDoneRef.current = onStreamDone;
+  const onStreamErrorRef = useRef(onStreamError);
+  onStreamErrorRef.current = onStreamError;
 
-  // 세션 전환 시 이전 세션의 스트리밍 잔여 상태 초기화
+  // 세션 전환 시 이전 세션의 스트리밍 잔여 상태 초기화 (빈 상태 -> 방금 생성된 세션으로의 전송 전환은 유지)
   useEffect(() => {
+    const prevId = prevSessionIdRef.current;
+    prevSessionIdRef.current = sessionId;
+
+    if (
+      prevId === null &&
+      sessionId !== null &&
+      activeSendSessionRef.current === sessionId
+    ) {
+      return;
+    }
+
     streamingTextRef.current = "";
     setStreamingText("");
     setIsStreaming(false);
@@ -97,6 +114,7 @@ export function useChatStream({
       const cached = payload.cachedContentTokenCount ?? null;
 
       streamingTextRef.current = "";
+      activeSendSessionRef.current = null;
       setStreamingText("");
       setIsStreaming(false);
       setCachedContentTokenCount(cached);
@@ -114,8 +132,10 @@ export function useChatStream({
       if (!sessionId || payload.sessionId !== sessionId) {
         return;
       }
+      activeSendSessionRef.current = null;
       setIsStreaming(false);
       notifyInvokeError({ code: payload.code, message: payload.message });
+      onStreamErrorRef.current?.();
     },
     [sessionId]
   );
@@ -142,17 +162,20 @@ export function useChatStream({
   );
 
   const sendMessage = useCallback(
-    async (message: string): Promise<void> => {
-      if (!sessionId || !message.trim()) {
+    async (message: string, overrideSessionId?: string): Promise<void> => {
+      const targetSessionId = overrideSessionId ?? sessionId;
+      if (!targetSessionId || !message.trim()) {
         return;
       }
+      activeSendSessionRef.current = targetSessionId;
       streamingTextRef.current = "";
       setStreamingText("");
       setToolStatuses([]);
       setIsStreaming(true);
       try {
-        await sendChatMessage({ sessionId, message });
+        await sendChatMessage({ sessionId: targetSessionId, message });
       } catch (err) {
+        activeSendSessionRef.current = null;
         setIsStreaming(false);
         throw err;
       }

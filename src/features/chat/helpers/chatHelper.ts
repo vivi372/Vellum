@@ -41,3 +41,75 @@ export function formatCacheHitSummary(
 
   return `캐시 적중 ${formattedCached}토큰`;
 }
+
+
+export interface ParsedToolMetaEntry {
+  toolName: string;
+  status: "running" | "completed" | "failed";
+  summary?: string;
+  args?: unknown;
+  output?: unknown;
+}
+
+interface RawToolMetaEntry {
+  toolName?: string;
+  args?: unknown;
+  success?: boolean;
+  output?: unknown;
+}
+
+/** `messages.toolMeta` JSON 문자열을 UI 배지용 배열로 안전하게 파싱합니다. */
+export function parseToolMetaEntries(
+  toolMeta?: string | null
+): ParsedToolMetaEntry[] {
+  if (!toolMeta) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(toolMeta);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter(
+        (item): item is RawToolMetaEntry =>
+          typeof item === "object" && item !== null
+      )
+      .map((item) => ({
+        toolName: String(item.toolName ?? "tool"),
+        status: item.success === false ? "failed" : "completed",
+        args: item.args,
+        output: item.output,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 현재 입력 문자열의 지정 커서 범위에 경로를 삽입하고 인접 토큰과 공백 경계를 보정합니다.
+ */
+export function insertPathAtCursor(
+  currentValue: string,
+  start: number,
+  end: number,
+  insertedText: string
+): { nextValue: string; nextCursor: number } {
+  const safeStart = Math.max(0, Math.min(start, currentValue.length));
+  const safeEnd = Math.max(safeStart, Math.min(end, currentValue.length));
+  const before = currentValue.slice(0, safeStart);
+  const after = currentValue.slice(safeEnd);
+
+  const needsLeadingSpace =
+    before.length > 0 && !/\s$/.test(before) && !/^\s/.test(insertedText);
+  const needsTrailingSpace =
+    after.length === 0 || (!/^\s/.test(after) && !/\s$/.test(insertedText));
+
+  const prefix = needsLeadingSpace ? " " : "";
+  const suffix = needsTrailingSpace ? " " : "";
+  const token = `${prefix}${insertedText}${suffix}`;
+
+  const nextValue = `${before}${token}${after}`;
+  const nextCursor = before.length + token.length;
+  return { nextValue, nextCursor };
+}

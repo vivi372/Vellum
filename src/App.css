@@ -1,1 +1,115 @@
 @import "tailwindcss";
+
+.vellum-theme-root[data-theme="light"] {
+  --v-canvas: #FAFAF9;
+  --v-paper: #FFFFFF;
+  --v-subtle: #F3F3F0;
+  --v-subtle-hover: #EAEAE5;
+  --v-border: #E4E4E0;
+  --v-border-hover: #B8B8B2;
+  --v-ink: #0F172A;
+  --v-ink-body: #1E293B;
+  --v-muted: #475569;
+  --v-faint: #64748B;
+  --v-accent: #4F46E5;
+  --v-accent-tint: rgba(79, 70, 229, 0.06);
+  --v-btn-primary-bg: #0F172A;
+  --v-btn-primary-text: #FFFFFF;
+  --v-btn-primary-hover: #1E293B;
+  --v-emerald: #047857;
+  --v-emerald-bg: rgba(5, 150, 105, 0.08);
+  --v-emerald-border: #A7F3D0;
+  --v-red: #DC2626;
+  --v-red-bg: rgba(220, 38, 38, 0.06);
+  --v-scroll-thumb: #D6D6D1;
+  --v-scroll-thumb-hover: #94A3B8;
+}
+
+.vellum-theme-root[data-theme="dark"] {
+  --v-canvas: #111113;
+  --v-paper: #18181B;
+  --v-subtle: #222226;
+  --v-subtle-hover: #2B2B31;
+  --v-border: #2C2C32;
+  --v-border-hover: #484852;
+  --v-ink: #F8FAFC;
+  --v-ink-body: #E2E8F0;
+  --v-muted: #A1A1AA;
+  --v-faint: #71717A;
+  --v-accent: #818CF8;
+  --v-accent-tint: rgba(129, 140, 248, 0.12);
+  --v-btn-primary-bg: #F8FAFC;
+  --v-btn-primary-text: #0F172A;
+  --v-btn-primary-hover: #E2E8F0;
+  --v-emerald: #34D399;
+  --v-emerald-bg: rgba(52, 211, 153, 0.10);
+  --v-emerald-border: rgba(52, 211, 153, 0.30);
+  --v-red: #F87171;
+  --v-red-bg: rgba(248, 113, 113, 0.10);
+  --v-scroll-thumb: #323238;
+  --v-scroll-thumb-hover: #52525B;
+}
+
+.font-vellum-serif {
+  font-family: 'Newsreader', 'Noto Serif KR', Georgia, serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.font-vellum-sans {
+  font-family: 'Inter', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+input,
+textarea {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+input:focus,
+textarea:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .vellum-theme-root,
+  .vellum-theme-root * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--v-scroll-thumb) transparent;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--v-scroll-thumb);
+  border-radius: 0px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--v-scroll-thumb-hover);
+}

@@ -39,9 +39,8 @@
 | `src/shared/utils/format.ts` | `formatTimestamp` | Unix 밀리초 타임스탬프를 한국어 로케일 날짜/시각 문자열로 포맷팅. UI 시각 표시 시 사용 |
 | `src/shared/utils/format.ts` | `formatNumber` | 숫자를 천 단위 구분 기호가 포함된 문자열로 포맷팅. 토큰·카운트 표시 시 사용 |
 | `src/shared/utils/format.ts` | `maskSensitiveFields` | 객체/배열 내 민감 키(`apiKey`, `env`, `token`, `secret`, `password`)를 `***`로 마스킹. `traceLogger` 로깅 전 호출 |
-| `src/features/session/helpers/pathHelper.ts` | `shortenWorkspacePath` | 긴 작업 폴더 경로를 `maxLength` 이내로 앞/뒤 핵심 세그먼트만 남겨 축약 표시. 세션/워크스페이스 UI 표시 시 사용 |
-| `src/features/chat/helpers/chatHelper.ts` | `extractCodeBlocks` | 마크다운 본문에서 펜스드 코드 블록(` ``` `) 추출. 채팅/프리뷰 파싱 시 사용 |
-| `src/features/chat/helpers/chatHelper.ts` | `formatCacheHitSummary` | 캐시 적중 토큰 수(`cachedContentTokenCount`) 및 적중률 포맷팅. 채팅 상태 지표 표시 시 사용 |
+| `src/features/session/helpers/pathHelper.ts` | `shortenWorkspacePath`, `normalizeFsPath`, `areSameFsPath`, `toRelativeWorkspacePath` | 긴 작업 폴더 경로 축약, Windows `\\?\` 접두사 제거 및 상대 경로/동일 경로 비교 시 사용 |
+| `src/features/chat/helpers/chatHelper.ts` | `extractCodeBlocks`, `formatCacheHitSummary`, `parseToolMetaEntries`, `insertPathAtCursor` | 마크다운 코드 블록 추출, 캐시 적중 지표 포맷팅, `toolMeta` 파싱 및 커서 공백 보정 경로 삽입 시 사용 |
 | `src/features/settings/helpers/mcpConfigHelper.ts` | `parseAndValidateMcpConfigJson` | 사용자가 입력한 외부 MCP JSON 설정을 파싱 및 스키마 검증할 때 |
 | `src/features/preview/helpers/previewTabHelper.ts` | `resolvePreviewKind`, `buildPreviewTab`, `upsertPreviewTab`, `closePreviewTab` | `.md`/`.html` 프리뷰 확장자 판별 및 다중 탭 생성·병합·닫기 상태 계산 시 |
 | `src/features/preview/helpers/htmlHighlightHelper.ts` | `injectHtmlHighlightScript`, `postHighlightToIframe` | 원본 `.html` 파일 수정 없이 샌드박스 `iframe`에 하이라이트 스크립트 주입 및 `postMessage` 전송 시 |

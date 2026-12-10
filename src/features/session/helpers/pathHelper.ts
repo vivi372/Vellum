@@ -9,7 +9,7 @@ export function shortenWorkspacePath(
     return "폴더 미지정";
   }
 
-  const normalized = path.trim().replace(/\\/g, "/");
+  const normalized = normalizeFsPath(path);
   if (normalized.length <= maxLength) {
     return normalized;
   }
@@ -37,4 +37,62 @@ export function shortenWorkspacePath(
   }
 
   return `...${last.slice(-(maxLength - 3))}`;
+}
+
+
+/**
+ * Windows `\\?\` / `//?/` verbatim 접두사를 제거하고 구분자를 `/`로 통일합니다.
+ */
+export function normalizeFsPath(rawPath: string): string {
+  let normalized = rawPath.trim().replace(/\\/g, "/");
+  if (normalized.startsWith("//?/UNC/")) {
+    normalized = `//${normalized.slice(8)}`;
+  } else if (normalized.startsWith("//?/")) {
+    normalized = normalized.slice(4);
+  }
+  return normalized.replace(/\/+$/, "");
+}
+
+function toComparisonKey(normalizedPath: string): string {
+  // Windows 드라이브 경로(예: C:/...)는 대소문자를 구분하지 않고 비교합니다.
+  if (/^[a-zA-Z]:/.test(normalizedPath)) {
+    return normalizedPath.toLowerCase();
+  }
+  return normalizedPath;
+}
+
+/**
+ * 두 파일 시스템 경로가 동일한 대상을 가리키는지 비교합니다(`\\?\` 및 드라이브 대소문자 무시).
+ */
+export function areSameFsPath(
+  a: string | null | undefined,
+  b: string | null | undefined
+): boolean {
+  if (!a || !b) {
+    return false;
+  }
+  return (
+    toComparisonKey(normalizeFsPath(a)) === toComparisonKey(normalizeFsPath(b))
+  );
+}
+
+/**
+ * 절대 경로에서 작업 폴더 루트 접두사를 제거해 상대 경로를 반환합니다.
+ */
+export function toRelativeWorkspacePath(
+  fullPath: string,
+  workspaceRoot: string | null
+): string {
+  const normFull = normalizeFsPath(fullPath);
+  if (!workspaceRoot) {
+    return normFull;
+  }
+  const normRoot = normalizeFsPath(workspaceRoot);
+  const fullKey = toComparisonKey(normFull);
+  const rootKey = toComparisonKey(normRoot);
+
+  if (fullKey.startsWith(`${rootKey}/`)) {
+    return normFull.slice(normRoot.length + 1);
+  }
+  return normFull;
 }
