@@ -1,10 +1,11 @@
 use std::path::Path;
 use std::time::Instant;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tauri::AppHandle;
 
-use crate::clients::{fs as fs_client, http as http_client};
+use crate::clients::{fs as fs_client, http as http_client, mcp_stdio::McpRawTool};
+use crate::domains::mcp::helper::format_namespaced_tool_name;
 use crate::domains::session::service as session_service;
 use crate::domains::tool::helper::{
     is_ignored_dir_name, is_inside_html_reference_dir, is_previewable_doc_ext,
@@ -12,7 +13,8 @@ use crate::domains::tool::helper::{
     strip_windows_verbatim,
 };
 use crate::domains::tool::model::{
-    PreviewHighlight, PreviewTriggerData, ReadPreviewFileResponse, ToolExecutionResult,
+    PreviewHighlight, PreviewTriggerData, ReadPreviewFileResponse, ToolDefinition,
+    ToolExecutionResult,
 };
 use crate::shared::error::AppError;
 use crate::shared::state::AppState;
@@ -782,4 +784,222 @@ pub async fn read_preview_file_with_app(
         ),
     }
     result
+}
+
+/// 앱 내장 기본 도구 10종 스키마를 반환합니다 (`web_search`는 Tavily 키 유무와 무관하게 고정 포함).
+pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
+    vec![
+        ToolDefinition {
+            name: "edit_file".to_string(),
+            description: "기존 파일의 특정 문자열 구간을 부분 수정합니다. .md/.html 수정 시 프리뷰를 갱신합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "작업 폴더 내 파일 경로" },
+                    "target": { "type": "string", "description": "교체할 기존 문자열" },
+                    "replacement": { "type": "string", "description": "새로 대체할 문자열" }
+                },
+                "required": ["path", "target", "replacement"]
+            }),
+        },
+        ToolDefinition {
+            name: "fetch".to_string(),
+            description: "웹 URL 본문을 정제된 텍스트로 추출하는 읽기 전용 도구입니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "조회할 http/https URL" }
+                },
+                "required": ["url"]
+            }),
+        },
+        ToolDefinition {
+            name: "list_files".to_string(),
+            description: "활성 작업 폴더 내 파일·디렉토리 목록을 조회합니다 (.git, node_modules 제외).".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "subPath": { "type": "string", "description": "하위 폴더 경로 (선택)" },
+                    "maxDepth": { "type": "integer", "description": "최대 탐색 깊이 (기본 3)" }
+                }
+            }),
+        },
+        ToolDefinition {
+            name: "open_preview".to_string(),
+            description: "작업 폴더 내 .md/.html 파일을 우측 라이브 프리뷰 패널로 열고 선택적 하이라이트를 표시합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "열어볼 .md 또는 .html 파일 경로" },
+                    "query": { "type": "string", "description": "강조할 검색 키워드 (선택)" },
+                    "startLine": { "type": "integer", "description": "강조 시작 줄 번호 (선택)" },
+                    "endLine": { "type": "integer", "description": "강조 종료 줄 번호 (선택)" }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
+            name: "read_file".to_string(),
+            description: "활성 작업 폴더 내 특정 파일 내용을 읽습니다 (start_line/end_line 범위 지정 지원).".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "읽을 파일 경로" },
+                    "startLine": { "type": "integer", "description": "시작 줄 번호 (1-based, 선택)" },
+                    "endLine": { "type": "integer", "description": "종료 줄 번호 (1-based, 선택)" }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
+            name: "read_html_reference".to_string(),
+            description: "HTML 보고서 작성 전 references/html/ 읽기 전용 템플릿을 조회합니다. 기본 카탈로그: executive_dashboard.html(의사결정/KPI/비교 매트릭스), research_brief.html(2단 에디토리얼/리서치 브리핑), project_roadmap.html(단계별 플로우/마일스톤 로드맵), spec_reference.html(좌측 목차/아키텍처/기술 명세).".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "fileName": { "type": "string", "description": "조회할 레퍼런스 파일명 (생략 시 목록 반환)" }
+                }
+            }),
+        },
+        ToolDefinition {
+            name: "register_mcp_server".to_string(),
+            description: "사용자의 연결 승인을 거쳐 외부 stdio MCP 서버를 등록·스폰합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "serverName": { "type": "string", "description": "MCP 서버 식별 이름" },
+                    "command": { "type": "string", "description": "실행 명령어 (npx, uvx 등)" },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "명령행 인자 목록" },
+                    "env": { "type": "object", "description": "환경변수 키-값 맵 (선택)" }
+                },
+                "required": ["serverName", "command", "args"]
+            }),
+        },
+        ToolDefinition {
+            name: "search_docs".to_string(),
+            description: "작업 폴더 내 문서 파일명 및 본문 키워드를 검색해 줄 번호와 스니펫을 반환합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "검색할 키워드" }
+                },
+                "required": ["query"]
+            }),
+        },
+        ToolDefinition {
+            name: "web_search".to_string(),
+            description: "Tavily API를 통해 웹 검색을 수행합니다 (무료 티어 한도를 고려해 필요한 경우에만 호출).".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "웹 검색 쿼리" },
+                    "maxResults": { "type": "integer", "description": "최대 결과 건수 (기본 5, 최대 10)" }
+                },
+                "required": ["query"]
+            }),
+        },
+        ToolDefinition {
+            name: "write_file".to_string(),
+            description: "작업 폴더 내 새 파일을 생성하거나 전체 덮어쓰기합니다. .md/.html 저장 시 프리뷰를 갱신합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "생성·저장할 파일 경로" },
+                    "content": { "type": "string", "description": "저장할 전체 내용" }
+                },
+                "required": ["path", "content"]
+            }),
+        },
+    ]
+}
+
+/// 내장 도구 10종과 활성 외부 MCP 도구를 `(서버명, 도구명)` 기준 알파벳순으로 결정론적 통합 정렬합니다.
+pub fn merge_and_sort_tool_schemas(
+    builtin: &[ToolDefinition],
+    external: &[(String, McpRawTool)],
+) -> Vec<Value> {
+    struct SortItem {
+        server_key: String,
+        tool_key: String,
+        raw_server: String,
+        raw_tool: String,
+        schema: Value,
+    }
+
+    let mut items: Vec<SortItem> = Vec::with_capacity(builtin.len() + external.len());
+
+    for tool in builtin {
+        items.push(SortItem {
+            server_key: String::new(),
+            tool_key: tool.name.to_ascii_lowercase(),
+            raw_server: String::new(),
+            raw_tool: tool.name.clone(),
+            schema: json!({
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.parameters
+            }),
+        });
+    }
+
+    for (server_name, ext_tool) in external {
+        let namespaced = format_namespaced_tool_name(server_name, &ext_tool.name);
+        items.push(SortItem {
+            server_key: server_name.to_ascii_lowercase(),
+            tool_key: ext_tool.name.to_ascii_lowercase(),
+            raw_server: server_name.clone(),
+            raw_tool: ext_tool.name.clone(),
+            schema: json!({
+                "name": namespaced,
+                "description": ext_tool.description.clone().unwrap_or_default(),
+                "parameters": ext_tool.input_schema
+            }),
+        });
+    }
+
+    items.sort_by(|a, b| {
+        a.server_key
+            .cmp(&b.server_key)
+            .then_with(|| a.tool_key.cmp(&b.tool_key))
+            .then_with(|| a.raw_server.cmp(&b.raw_server))
+            .then_with(|| a.raw_tool.cmp(&b.raw_tool))
+    });
+
+    items.into_iter().map(|i| i.schema).collect()
+}
+
+/// `AppState`의 활성 외부 MCP 도구를 수집해 내장 10종과 함께 정렬한 뒤 `tool_cache`를 갱신합니다.
+#[tracing::instrument(skip(state))]
+pub async fn rebuild_sorted_tool_cache(state: &AppState) -> Vec<Value> {
+    let started = Instant::now();
+    let external_pairs: Vec<(String, McpRawTool)> = {
+        let servers = state.mcp_servers.lock().await;
+        servers
+            .values()
+            .flat_map(|srv| {
+                srv.tools
+                    .iter()
+                    .map(|t| (srv.server_name.clone(), t.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+
+    let builtin = builtin_tool_definitions();
+    let sorted = merge_and_sort_tool_schemas(&builtin, &external_pairs);
+    let total_count = sorted.len();
+
+    {
+        let mut cache = state.tool_cache.lock().await;
+        *cache = sorted.clone();
+    }
+
+    tracing::info!(
+        target: "vellum::tool::service",
+        total_tools = total_count,
+        external_tools = external_pairs.len(),
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "결정론적 도구 스키마 캐시 재정렬 완료"
+    );
+    sorted
 }

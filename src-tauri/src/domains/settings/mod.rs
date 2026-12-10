@@ -1,1 +1,6 @@
-// Unit 4 이후 구현 예정 (설정 스토어 도메인 골격)
+// 설정 도메인 모듈입니다.
+pub mod controller;
+pub mod helper;
+pub mod model;
+pub mod repository;
+pub mod service;

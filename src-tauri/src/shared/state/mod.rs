@@ -5,6 +5,7 @@ use serde_json::Value;
 use tokio::sync::{Mutex, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use crate::clients::mcp_stdio::{McpRawTool, McpStdioClient};
 use crate::shared::db::DbPool;
 
 /// 활성 채팅 스트림의 실행 식별자 및 취소 토큰
@@ -14,6 +15,13 @@ pub struct ActiveChatStream {
     pub token: CancellationToken,
 }
 
+/// 활성화된 외부 `stdio` MCP 서버 프로세스 및 수집된 도구 목록
+pub struct ActiveMcpServer {
+    pub server_name: String,
+    pub client: Arc<Mutex<McpStdioClient>>,
+    pub tools: Vec<McpRawTool>,
+}
+
 /// 애플리케이션 전역 공유 상태 (`AppState`)
 pub struct AppState {
     pub db: DbPool,
@@ -21,6 +29,7 @@ pub struct AppState {
     pub mcp_approvals: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
     pub active_workspaces: Arc<Mutex<HashMap<String, String>>>,
     pub last_active_session_id: Arc<Mutex<Option<String>>>,
+    pub mcp_servers: Arc<Mutex<HashMap<String, ActiveMcpServer>>>,
     pub tool_cache: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -33,6 +42,7 @@ impl AppState {
             mcp_approvals: Arc::new(Mutex::new(HashMap::new())),
             active_workspaces: Arc::new(Mutex::new(HashMap::new())),
             last_active_session_id: Arc::new(Mutex::new(None)),
+            mcp_servers: Arc::new(Mutex::new(HashMap::new())),
             tool_cache: Arc::new(Mutex::new(Vec::new())),
         }
     }

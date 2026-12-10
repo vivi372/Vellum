@@ -26,6 +26,8 @@
 | `src-tauri/src/domains/tool/helper/mod.rs` | `slice_lines` | 대용량 파일 읽기 시 `start_line`~`end_line` 구간만 추출 |
 | `src-tauri/src/clients/http/mod.rs` | `truncate_chars` | 문자 수 기준 문자열 안전 절단 (`Tavily` 스니펫 1,500자 / `fetch` 본문 상한 적용) |
 | `src-tauri/src/clients/http/mod.rs` | `extract_clean_text_from_html` | HTML 응답에서 `<script>`/`<style>`/태그를 제거하고 정제된 텍스트 추출 |
+| `src-tauri/src/domains/mcp/helper/mod.rs` | `extract_env_keys`, `format_namespaced_tool_name` | 외부 MCP `env` 민감 값 대신 키 목록만 추출하고 Gemini용 `mcp__<server>__<tool>` 네임스페이스 변환 시 |
+| `src-tauri/src/domains/settings/helper/mod.rs` | `validate_settings`, `normalize_model_display_name`, `resolve_settings_from_raw`, `merge_settings_for_save`, `mask_settings_for_frontend` | 설정 저장 전 모델·반복 상한(5..=30)·컨텍스트 블록(1 <= M < N) 검증, 원시 레코드 기본값 폴백·모델 정규화·키 병합 및 프론트엔드 응답 API 키 `***` 마스킹 시 |
 
 ---
 
@@ -39,3 +41,4 @@
 | `src/features/session/helpers/pathHelper.ts` | `shortenWorkspacePath` | 긴 작업 폴더 경로를 `maxLength` 이내로 앞/뒤 핵심 세그먼트만 남겨 축약 표시. 세션/워크스페이스 UI 표시 시 사용 |
 | `src/features/chat/helpers/chatHelper.ts` | `extractCodeBlocks` | 마크다운 본문에서 펜스드 코드 블록(` ``` `) 추출. 채팅/프리뷰 파싱 시 사용 |
 | `src/features/chat/helpers/chatHelper.ts` | `formatCacheHitSummary` | 캐시 적중 토큰 수(`cachedContentTokenCount`) 및 적중률 포맷팅. 채팅 상태 지표 표시 시 사용 |
+| `src/features/settings/helpers/mcpConfigHelper.ts` | `parseAndValidateMcpConfigJson` | 사용자가 입력한 외부 MCP JSON 설정을 파싱 및 스키마 검증할 때 |

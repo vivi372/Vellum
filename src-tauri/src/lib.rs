@@ -9,9 +9,11 @@ use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
 use crate::domains::chat::controller::{abort_chat, get_messages, send_chat_message};
+use crate::domains::mcp::controller::{connect_mcp_server, toggle_mcp_server};
 use crate::domains::session::controller::{
     create_session, delete_session, get_sessions, get_workspace_tree, set_session_workspace,
 };
+use crate::domains::settings::controller::{get_settings, update_settings};
 use crate::domains::tool::controller::read_preview_file;
 use crate::shared::db::DbPool;
 use crate::shared::state::AppState;
@@ -48,6 +50,15 @@ pub fn run() {
             })?;
 
             app.manage(AppState::new(db_pool));
+
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app_handle.state::<AppState>();
+                crate::domains::tool::service::rebuild_sorted_tool_cache(&state).await;
+                crate::domains::mcp::service::initialize_enabled_mcp_servers(&app_handle, &state)
+                    .await;
+            });
+
             tracing::info!(db_path = %db_path.display(), "Vellum 백엔드 초기화 완료");
             Ok(())
         })
@@ -60,10 +71,26 @@ pub fn run() {
             get_messages,
             set_session_workspace,
             get_workspace_tree,
-            read_preview_file
+            read_preview_file,
+            connect_mcp_server,
+            toggle_mcp_server,
+            get_settings,
+            update_settings
         ]);
 
-    if let Err(err) = builder.run(tauri::generate_context!()) {
-        tracing::error!("Tauri 애플리케이션 실행 중 치명적 오류 발생: {err}");
+    match builder.build(tauri::generate_context!()) {
+        Ok(app) => {
+            app.run(|app_handle, event| {
+                if let tauri::RunEvent::Exit = event {
+                    let state = app_handle.state::<AppState>();
+                    tauri::async_runtime::block_on(
+                        crate::domains::mcp::service::shutdown_all_mcp_servers(&state),
+                    );
+                }
+            });
+        }
+        Err(err) => {
+            tracing::error!("Tauri 애플리케이션 초기화 중 치명적 오류 발생: {err}");
+        }
     }
 }

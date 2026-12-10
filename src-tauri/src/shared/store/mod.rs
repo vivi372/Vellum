@@ -7,23 +7,29 @@ use crate::shared::error::AppError;
 /// 로컬 설정 스토어 파일명
 pub const STORE_FILE_NAME: &str = "vellum_settings.json";
 
-/// 기본 작업 폴더 경로 저장 키 (`snake_case`)
+/// 스토어 키 상수 (`snake_case` 고정)
 pub const KEY_DEFAULT_WORKSPACE_PATH: &str = "default_workspace_path";
-
-/// Gemini API 키 저장 키 (`snake_case`)
 pub const KEY_GEMINI_API_KEY: &str = "gemini_api_key";
-
-/// 선택 모델 저장 키 (`snake_case`)
-pub const KEY_SELECTED_MODEL: &str = "selected_model";
-
-/// 정적 시스템 프롬프트 저장 키 (`snake_case`)
-pub const KEY_SYSTEM_PROMPT: &str = "system_prompt";
-
-/// Tavily 웹 검색 API 키 저장 키 (`snake_case`)
 pub const KEY_TAVILY_API_KEY: &str = "tavily_api_key";
+pub const KEY_SELECTED_MODEL: &str = "selected_model";
+pub const KEY_SYSTEM_PROMPT: &str = "system_prompt";
+pub const KEY_MAX_TOOL_LOOP_COUNT: &str = "max_tool_loop_count";
+pub const KEY_CONTEXT_LIMIT_N: &str = "context_limit_n";
+pub const KEY_CONTEXT_TRIM_BLOCK_M: &str = "context_trim_block_m";
+pub const KEY_MCP_SERVERS: &str = "mcp_servers";
 
-/// 기본 Gemini 모델 ID (`Gemini 4 Hydrogen`)
+/// 표시용 모델 이름 상수
+pub const MODEL_DISPLAY_HYDROGEN: &str = "Gemini 4 Hydrogen";
+pub const MODEL_DISPLAY_NEON: &str = "Gemini 4 Neon";
+
+/// Gemini API 호출용 모델 ID 상수
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-4-hydrogen";
+pub const NEON_GEMINI_MODEL: &str = "gemini-4-neon";
+
+/// 설정 기본값 상수
+pub const DEFAULT_MAX_TOOL_LOOP_COUNT: u32 = 15;
+pub const DEFAULT_CONTEXT_LIMIT_N: u32 = 20;
+pub const DEFAULT_CONTEXT_TRIM_BLOCK_M: u32 = 10;
 
 /// 기본 정적 시스템 프롬프트 (동적 `workspace_path` 변수 미포함)
 pub const DEFAULT_STATIC_SYSTEM_PROMPT: &str =
@@ -37,7 +43,18 @@ pub struct GeminiStoreConfig {
     pub system_prompt: String,
 }
 
-fn read_trimmed_string(store: &tauri_plugin_store::Store<tauri::Wry>, key: &str) -> Option<String> {
+/// 표시용 모델명(`Gemini 4 Hydrogen`/`Neon`)을 API 모델 ID로 변환합니다.
+pub fn resolve_gemini_model_id(display_or_id: &str) -> String {
+    match display_or_id.trim() {
+        MODEL_DISPLAY_NEON | NEON_GEMINI_MODEL => NEON_GEMINI_MODEL.to_string(),
+        _ => DEFAULT_GEMINI_MODEL.to_string(),
+    }
+}
+
+pub fn read_trimmed_string(
+    store: &tauri_plugin_store::Store<tauri::Wry>,
+    key: &str,
+) -> Option<String> {
     store
         .get(key)
         .and_then(|v: Value| v.as_str().map(str::trim).map(str::to_string))
@@ -61,14 +78,17 @@ pub fn get_tavily_api_key(app: &AppHandle) -> Result<Option<String>, AppError> {
 
     Ok(read_trimmed_string(&store, KEY_TAVILY_API_KEY))
 }
+
+/// `tauri-plugin-store`에서 Gemini API 키, 선택 모델, 정적 시스템 프롬프트를 조회합니다.
 pub fn get_gemini_store_config(app: &AppHandle) -> Result<GeminiStoreConfig, AppError> {
     let store = app
         .store(STORE_FILE_NAME)
         .map_err(|e| AppError::StoreReadFailed(e.to_string()))?;
 
     let api_key = read_trimmed_string(&store, KEY_GEMINI_API_KEY);
-    let model = read_trimmed_string(&store, KEY_SELECTED_MODEL)
-        .unwrap_or_else(|| DEFAULT_GEMINI_MODEL.to_string());
+    let raw_model = read_trimmed_string(&store, KEY_SELECTED_MODEL)
+        .unwrap_or_else(|| MODEL_DISPLAY_HYDROGEN.to_string());
+    let model = resolve_gemini_model_id(&raw_model);
     let system_prompt = read_trimmed_string(&store, KEY_SYSTEM_PROMPT)
         .unwrap_or_else(|| DEFAULT_STATIC_SYSTEM_PROMPT.to_string());
 
