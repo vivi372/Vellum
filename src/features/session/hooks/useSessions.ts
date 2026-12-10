@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  createSession,
+  deleteSession,
+  getSessions,
+} from "../api/sessionApi";
+import type { CreateSessionPayload, Session } from "../types/session";
+
+export interface UseSessionsResult {
+  sessions: Session[];
+  activeSessionId: string | null;
+  isLoading: boolean;
+  isMutating: boolean;
+  selectSession: (sessionId: string | null) => void;
+  refreshSessions: () => Promise<Session[]>;
+  createNewSession: (payload?: CreateSessionPayload) => Promise<Session>;
+  removeSession: (sessionId: string) => Promise<void>;
+}
+
+/**
+ * 세션 목록 조회, 생성, 삭제 및 활성 세션 선택 상태를 관리하는 비-UI 코어 훅입니다.
+ */
+export function useSessions(autoLoad = true): UseSessionsResult {
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isMutating, setIsMutating] = useState<boolean>(false);
+
+  const refreshSessions = useCallback(async (): Promise<Session[]> => {
+    setIsLoading(true);
+    try {
+      const list = await getSessions();
+      setSessions(list);
+      return list;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const createNewSession = useCallback(
+    async (payload?: CreateSessionPayload): Promise<Session> => {
+      setIsMutating(true);
+      try {
+        const created = await createSession(payload);
+        setSessions((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+        setActiveSessionId(created.id);
+        return created;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    []
+  );
+
+  const removeSession = useCallback(
+    async (sessionId: string): Promise<void> => {
+      setIsMutating(true);
+      try {
+        await deleteSession({ sessionId });
+        setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        setActiveSessionId((prevActive) =>
+          prevActive === sessionId ? null : prevActive
+        );
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (autoLoad) {
+      void refreshSessions().catch(() => {
+        // 에러 알림은 tauriClient의 UX 태그 분기 핸들러에서 처리됨
+      });
+    }
+  }, [autoLoad, refreshSessions]);
+
+  return {
+    sessions,
+    activeSessionId,
+    isLoading,
+    isMutating,
+    selectSession: setActiveSessionId,
+    refreshSessions,
+    createNewSession,
+    removeSession,
+  };
+}

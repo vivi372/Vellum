@@ -1,0 +1,59 @@
+// Unit 2 이후 사용 예정인 의존성(reqwest 등) 경고를 억제합니다.
+#![allow(unused_crate_dependencies)]
+
+pub mod clients;
+pub mod domains;
+pub mod shared;
+
+use tauri::Manager;
+use tracing_subscriber::EnvFilter;
+
+use crate::domains::session::controller::{create_session, delete_session, get_sessions};
+use crate::shared::db::DbPool;
+use crate::shared::state::AppState;
+
+/// 전역 `tracing` 로거를 초기화합니다. (중복 초기화 시 안전하게 무시)
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,vellum=debug"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(true)
+        .try_init();
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    init_tracing();
+
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let app_data_dir = app.path().app_data_dir().map_err(|e| {
+                Box::new(std::io::Error::other(format!(
+                    "앱 데이터 경로 조회 실패: {e}"
+                )))
+            })?;
+            let db_path = app_data_dir.join("vellum.db");
+            let db_pool = DbPool::new(&db_path).map_err(|e| {
+                Box::new(std::io::Error::other(format!(
+                    "SQLite 초기화 실패: {e}"
+                )))
+            })?;
+
+            app.manage(AppState::new(db_pool));
+            tracing::info!(db_path = %db_path.display(), "Vellum 백엔드 초기화 완료");
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            create_session,
+            get_sessions,
+            delete_session
+        ]);
+
+    if let Err(err) = builder.run(tauri::generate_context!()) {
+        tracing::error!("Tauri 애플리케이션 실행 중 치명적 오류 발생: {err}");
+    }
+}

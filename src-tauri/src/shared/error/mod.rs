@@ -1,0 +1,65 @@
+use serde::Serialize;
+use thiserror::Error;
+
+/// 프론트엔드로 직렬화되는 공통 IPC 에러 구조체
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InvokeError {
+    pub code: String,
+    pub message: String,
+}
+
+/// 백엔드 전역 공통 에러 열거형 (`[도메인]_[UX태그]_[상세원인]` 규격 준수)
+#[derive(Debug, Error)]
+pub enum AppError {
+    #[error("세션을 찾을 수 없습니다: {0}")]
+    SessionNotFound(String),
+
+    #[error("데이터베이스 초기화에 실패했습니다: {0}")]
+    DbInitFailed(String),
+
+    #[error("데이터베이스 쿼리 실행에 실패했습니다: {0}")]
+    DbQueryFailed(String),
+
+    #[error("로컬 설정 스토어 읽기에 실패했습니다: {0}")]
+    StoreReadFailed(String),
+
+    #[error("내부 처리 중 오류가 발생했습니다: {0}")]
+    InternalFailed(String),
+}
+
+impl AppError {
+    /// UX 태그 규칙에 따른 에러 코드를 반환합니다.
+    pub fn code(&self) -> &'static str {
+        match self {
+            AppError::SessionNotFound(_) => "SESSION_TOAST_NOT_FOUND",
+            AppError::DbInitFailed(_) => "DB_MODAL_INIT_FAILED",
+            AppError::DbQueryFailed(_) => "DB_MODAL_QUERY_FAILED",
+            AppError::StoreReadFailed(_) => "SETTINGS_TOAST_STORE_READ_FAILED",
+            AppError::InternalFailed(_) => "DB_MODAL_INTERNAL_ERROR",
+        }
+    }
+
+    /// 프론트엔드에 전달할 `InvokeError`로 변환합니다.
+    pub fn to_invoke_error(&self) -> InvokeError {
+        InvokeError {
+            code: self.code().to_string(),
+            message: self.to_string(),
+        }
+    }
+}
+
+impl Serialize for AppError {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.to_invoke_error().serialize(serializer)
+    }
+}
+
+impl From<rusqlite::Error> for AppError {
+    fn from(err: rusqlite::Error) -> Self {
+        AppError::DbQueryFailed(err.to_string())
+    }
+}

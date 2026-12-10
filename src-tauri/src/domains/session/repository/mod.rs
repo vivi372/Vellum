@@ -1,0 +1,148 @@
+use std::time::Instant;
+
+use rusqlite::{Connection, params};
+
+use crate::domains::session::model::Session;
+use crate::shared::error::AppError;
+
+/// `sessions` 테이블에 새 세션 레코드를 삽입합니다.
+pub fn insert_session(conn: &Connection, session: &Session) -> Result<(), AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "INSERT INTO sessions",
+        session = ?session,
+        "SQLite 세션 삽입 시작"
+    );
+
+    let result = conn.execute(
+        "INSERT INTO sessions (id, title, workspace_path, context_anchor_at, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            session.id,
+            session.title,
+            session.workspace_path,
+            session.context_anchor_at,
+            session.created_at,
+            session.updated_at,
+        ],
+    );
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(affected) => {
+            tracing::info!(
+                target: "vellum::repository",
+                query = "INSERT INTO sessions",
+                session_id = %session.id,
+                affected = affected,
+                elapsed_ms = elapsed_ms,
+                "SQLite 세션 삽입 완료"
+            );
+            Ok(())
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::repository",
+                query = "INSERT INTO sessions",
+                session_id = %session.id,
+                elapsed_ms = elapsed_ms,
+                "SQLite 세션 삽입 실패: {err}"
+            );
+            Err(AppError::from(err))
+        }
+    }
+}
+
+/// `updated_at` 내림차순으로 전체 세션 목록을 조회합니다.
+pub fn list_sessions(conn: &Connection) -> Result<Vec<Session>, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT FROM sessions",
+        "SQLite 세션 목록 조회 시작"
+    );
+
+    let result = (|| -> Result<Vec<Session>, AppError> {
+        let mut stmt = conn.prepare(
+            "SELECT id, title, workspace_path, context_anchor_at, created_at, updated_at
+             FROM sessions
+             ORDER BY updated_at DESC, created_at DESC",
+        )?;
+
+        let rows = stmt.query_map([], |row| {
+            Ok(Session {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                workspace_path: row.get(2)?,
+                context_anchor_at: row.get(3)?,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+
+        let mut sessions = Vec::new();
+        for item in rows {
+            sessions.push(item?);
+        }
+        Ok(sessions)
+    })();
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(sessions) => tracing::info!(
+            target: "vellum::repository",
+            query = "SELECT FROM sessions",
+            count = sessions.len(),
+            sessions = ?sessions,
+            elapsed_ms = elapsed_ms,
+            "SQLite 세션 목록 조회 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "SELECT FROM sessions",
+            elapsed_ms = elapsed_ms,
+            "SQLite 세션 목록 조회 실패: {err}"
+        ),
+    }
+
+    result
+}
+
+/// 지정된 `session_id`에 해당하는 세션 레코드를 삭제하고 영향받은 행 수를 반환합니다.
+pub fn delete_session_by_id(conn: &Connection, session_id: &str) -> Result<usize, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "DELETE FROM sessions",
+        session_id = %session_id,
+        "SQLite 세션 삭제 쿼리 시작"
+    );
+
+    let result = conn.execute("DELETE FROM sessions WHERE id = ?1", params![session_id]);
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+
+    match result {
+        Ok(affected) => {
+            tracing::info!(
+                target: "vellum::repository",
+                query = "DELETE FROM sessions",
+                session_id = %session_id,
+                affected = affected,
+                elapsed_ms = elapsed_ms,
+                "SQLite 세션 삭제 쿼리 완료"
+            );
+            Ok(affected)
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::repository",
+                query = "DELETE FROM sessions",
+                session_id = %session_id,
+                elapsed_ms = elapsed_ms,
+                "SQLite 세션 삭제 쿼리 실패: {err}"
+            );
+            Err(AppError::from(err))
+        }
+    }
+}
