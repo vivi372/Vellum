@@ -26,7 +26,8 @@
 | `src-tauri/src/domains/tool/helper/mod.rs` | `slice_lines` | 대용량 파일 읽기 시 `start_line`~`end_line` 구간만 추출 |
 | `src-tauri/src/clients/http/mod.rs` | `truncate_chars` | 문자 수 기준 문자열 안전 절단 (`Tavily` 스니펫 1,500자 / `fetch` 본문 상한 적용) |
 | `src-tauri/src/clients/http/mod.rs` | `extract_clean_text_from_html` | HTML 응답에서 `<script>`/`<style>`/태그를 제거하고 정제된 텍스트 추출 |
-| `src-tauri/src/domains/mcp/helper/mod.rs` | `extract_env_keys`, `format_namespaced_tool_name` | 외부 MCP `env` 민감 값 대신 키 목록만 추출하고 Gemini용 `mcp__<server>__<tool>` 네임스페이스 변환 시 |
+| `src-tauri/src/domains/mcp/helper/mod.rs` | `extract_env_keys`, `format_namespaced_tool_name`, `parse_namespaced_tool_name` | 외부 MCP `env` 민감 값 대신 키 목록만 추출하고 `mcp__<server>__<tool>` 네임스페이스 변환·역파싱 시 |
+| `src-tauri/src/domains/chat/helper/mod.rs` | `build_gemini_payload_with_contents`, `history_to_gemini_contents`, `mask_secrets_with_values`, `compute_next_context_anchor` | 에이전트 루프용 Gemini 페이로드 조립, `env` 실제 값 치환 마스킹, N/M 체크포인트 블록 트리밍 계산 시 |
 | `src-tauri/src/domains/settings/helper/mod.rs` | `validate_settings`, `normalize_model_display_name`, `resolve_settings_from_raw`, `merge_settings_for_save`, `mask_settings_for_frontend` | 설정 저장 전 모델·반복 상한(5..=30)·컨텍스트 블록(1 <= M < N) 검증, 원시 레코드 기본값 폴백·모델 정규화·키 병합 및 프론트엔드 응답 API 키 `***` 마스킹 시 |
 
 ---
@@ -42,3 +43,5 @@
 | `src/features/chat/helpers/chatHelper.ts` | `extractCodeBlocks` | 마크다운 본문에서 펜스드 코드 블록(` ``` `) 추출. 채팅/프리뷰 파싱 시 사용 |
 | `src/features/chat/helpers/chatHelper.ts` | `formatCacheHitSummary` | 캐시 적중 토큰 수(`cachedContentTokenCount`) 및 적중률 포맷팅. 채팅 상태 지표 표시 시 사용 |
 | `src/features/settings/helpers/mcpConfigHelper.ts` | `parseAndValidateMcpConfigJson` | 사용자가 입력한 외부 MCP JSON 설정을 파싱 및 스키마 검증할 때 |
+| `src/features/preview/helpers/previewTabHelper.ts` | `resolvePreviewKind`, `buildPreviewTab`, `upsertPreviewTab`, `closePreviewTab` | `.md`/`.html` 프리뷰 확장자 판별 및 다중 탭 생성·병합·닫기 상태 계산 시 |
+| `src/features/preview/helpers/htmlHighlightHelper.ts` | `injectHtmlHighlightScript`, `postHighlightToIframe` | 원본 `.html` 파일 수정 없이 샌드박스 `iframe`에 하이라이트 스크립트 주입 및 `postMessage` 전송 시 |

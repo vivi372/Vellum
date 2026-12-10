@@ -9,7 +9,9 @@ use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
 use crate::domains::chat::controller::{abort_chat, get_messages, send_chat_message};
-use crate::domains::mcp::controller::{connect_mcp_server, toggle_mcp_server};
+use crate::domains::mcp::controller::{
+    connect_mcp_server, resolve_mcp_approval, toggle_mcp_server,
+};
 use crate::domains::session::controller::{
     create_session, delete_session, get_sessions, get_workspace_tree, set_session_workspace,
 };
@@ -74,6 +76,7 @@ pub fn run() {
             read_preview_file,
             connect_mcp_server,
             toggle_mcp_server,
+            resolve_mcp_approval,
             get_settings,
             update_settings
         ]);

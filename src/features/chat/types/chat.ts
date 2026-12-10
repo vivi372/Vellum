@@ -56,9 +56,29 @@ export interface ChatErrorEvent {
 }
 
 /** `chat:tool_status` 이벤트 페이로드 */
-export interface ToolStatusEvent {
+export interface ChatToolStatusPayload {
   sessionId: string;
   toolName: string;
   status: "running" | "completed" | "failed";
   summary?: string;
+}
+
+/** 기존 호환용 별칭 */
+export type ToolStatusEvent = ChatToolStatusPayload;
+export type ChatDonePayload = ChatDoneEvent;
+
+/** `chat:mcp_approval_request` 이벤트 페이로드 */
+export interface ChatMcpApprovalRequestPayload {
+  requestId: string;
+  sessionId: string;
+  serverName: string;
+  command: string;
+  args: string[];
+  envKeys: string[];
+}
+
+/** `resolve_mcp_approval` IPC 요청 페이로드 */
+export interface ResolveMcpApprovalRequest {
+  requestId: string;
+  approved: boolean;
 }

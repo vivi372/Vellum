@@ -2,16 +2,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use tauri::AppHandle;
-use tokio::sync::Mutex;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::{Mutex, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::clients::mcp_stdio::McpStdioClient;
 use crate::domains::mcp::helper::extract_env_keys;
-use crate::domains::mcp::model::{McpServerConfig, McpServerStatusResponse};
+use crate::domains::mcp::model::{McpApprovalRequest, McpServerConfig, McpServerStatusResponse};
 use crate::domains::mcp::repository;
 use crate::domains::tool::service as tool_service;
 use crate::shared::error::AppError;
 use crate::shared::state::{ActiveMcpServer, AppState};
+use crate::shared::utils::new_id;
 
 /// 순수 프로세스 스폰 + `tools/list` 수집 + `AppState` 등록 + `tool_cache` 재정렬 코어 (Unit 5 승인 루프 및 테스트 공용)
 #[tracing::instrument(skip(state, env), fields(server_name = %server_name, command = %command, args = ?args, env_keys = ?extract_env_keys(&env)))]
@@ -297,4 +299,144 @@ pub async fn shutdown_all_mcp_servers(state: &AppState) {
         let mut guard = srv.client.lock().await;
         let _ = guard.shutdown().await;
     }
+}
+
+/// `register_mcp_server` 승인 대기 결과
+#[derive(Debug, Clone)]
+pub enum McpApprovalOutcome {
+    Approved(McpServerStatusResponse),
+    Rejected,
+}
+
+/// `resolve_mcp_approval` IPC로부터 전달된 승인 여부를 `oneshot` 채널로 전달합니다.
+#[tracing::instrument(skip(state), fields(request_id = %request_id, approved = approved))]
+pub async fn resolve_mcp_approval(
+    state: &AppState,
+    request_id: &str,
+    approved: bool,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let trimmed_id = request_id.trim();
+    if trimmed_id.is_empty() {
+        return Err(AppError::McpProtocolFailed(
+            "유효하지 않은 MCP 승인 요청 ID입니다.".to_string(),
+        ));
+    }
+
+    let sender = {
+        let mut approvals = state.mcp_approvals.lock().await;
+        approvals.remove(trimmed_id)
+    };
+
+    let Some(tx) = sender else {
+        let err = AppError::McpProtocolFailed(format!(
+            "대기 중인 MCP 승인 요청을 찾을 수 없습니다: {trimmed_id}"
+        ));
+        tracing::warn!(
+            target: "vellum::mcp::service",
+            request_id = %trimmed_id,
+            error_code = %err.code(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "resolve_mcp_approval 실패: {err}"
+        );
+        return Err(err);
+    };
+
+    tx.send(approved).map_err(|_| {
+        AppError::McpProtocolFailed("MCP 승인 대기 채널이 이미 종료되었습니다.".to_string())
+    })?;
+
+    tracing::info!(
+        target: "vellum::mcp::service",
+        request_id = %trimmed_id,
+        approved = approved,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "resolve_mcp_approval 완료"
+    );
+    Ok(())
+}
+
+/// `register_mcp_server` 호출 시 `oneshot` 승인 대기 후 승인되면 저장·스폰·도구 재정렬을 수행합니다.
+#[allow(clippy::too_many_arguments)]
+#[tracing::instrument(skip(app, state, env, cancel_token), fields(session_id = %session_id, server_name = %server_name, command = %command, env_keys = ?extract_env_keys(&env)))]
+pub async fn request_and_wait_mcp_approval(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: &str,
+    server_name: String,
+    command: String,
+    args: Vec<String>,
+    env: HashMap<String, String>,
+    cancel_token: &CancellationToken,
+) -> Result<McpApprovalOutcome, AppError> {
+    let started = Instant::now();
+    let request_id = new_id();
+    let env_keys = extract_env_keys(&env);
+    let (tx, rx) = oneshot::channel::<bool>();
+
+    {
+        let mut approvals = state.mcp_approvals.lock().await;
+        approvals.insert(request_id.clone(), tx);
+    }
+
+    let payload = McpApprovalRequest {
+        request_id: request_id.clone(),
+        session_id: session_id.to_string(),
+        server_name: server_name.clone(),
+        command: command.clone(),
+        args: args.clone(),
+        env_keys,
+    };
+
+    if let Err(err) = app.emit("chat:mcp_approval_request", payload) {
+        let mut approvals = state.mcp_approvals.lock().await;
+        approvals.remove(&request_id);
+        return Err(AppError::InternalFailed(format!(
+            "MCP 승인 요청 이벤트 발행 실패: {err}"
+        )));
+    }
+
+    let approved = tokio::select! {
+        biased;
+        _ = cancel_token.cancelled() => {
+            let mut approvals = state.mcp_approvals.lock().await;
+            approvals.remove(&request_id);
+            tracing::info!(
+                target: "vellum::mcp::service",
+                session_id = %session_id,
+                server_name = %server_name,
+                request_id = %request_id,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "MCP 승인 대기 중 중단됨"
+            );
+            return Err(AppError::ChatStreamInterrupted("사용자에 의해 중단되었습니다.".to_string()));
+        }
+        res = rx => {
+            res.unwrap_or_default()
+        }
+    };
+
+    if !approved {
+        tracing::info!(
+            target: "vellum::mcp::service",
+            session_id = %session_id,
+            server_name = %server_name,
+            request_id = %request_id,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "사용자가 외부 MCP 등록을 거절했습니다"
+        );
+        return Ok(McpApprovalOutcome::Rejected);
+    }
+
+    let status = connect_mcp_server(app, state, server_name, command, args, env).await?;
+    tracing::info!(
+        target: "vellum::mcp::service",
+        session_id = %session_id,
+        server_name = %status.server_name,
+        request_id = %request_id,
+        tool_count = status.tools.len(),
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "MCP 승인 및 연결 완료"
+    );
+    Ok(McpApprovalOutcome::Approved(status))
 }

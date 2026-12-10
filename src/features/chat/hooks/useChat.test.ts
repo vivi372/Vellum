@@ -175,4 +175,55 @@ describe("useChatStream, useMessagePagination & chatHelper", () => {
     expect(formatCacheHitSummary(1000, 2000)).toBe("캐시 적중 1,000토큰 (50%)");
     expect(formatCacheHitSummary(0)).toBe("캐시 적중 0토큰");
   });
+
+  it("chat:tool_status 상태 전이 및 다중 턴 totalCachedTokens 누적을 반영한다", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    const { result } = renderHook(() => useChatStream({ sessionId: "s-1" }));
+
+    await act(async () => {
+      await result.current.sendMessage("파일 확인해줘");
+    });
+
+    act(() => {
+      listeners.get("chat:tool_status")?.({
+        payload: {
+          sessionId: "s-1",
+          toolName: "read_file",
+          status: "running",
+        },
+      });
+    });
+    expect(result.current.toolStatuses).toHaveLength(1);
+    expect(result.current.toolStatuses[0]?.status).toBe("running");
+
+    act(() => {
+      listeners.get("chat:tool_status")?.({
+        payload: {
+          sessionId: "s-1",
+          toolName: "read_file",
+          status: "completed",
+          summary: "읽기 완료",
+        },
+      });
+      listeners.get("chat:done")?.({
+        payload: {
+          sessionId: "s-1",
+          cachedContentTokenCount: 512,
+        },
+      });
+    });
+    expect(result.current.toolStatuses).toHaveLength(1);
+    expect(result.current.toolStatuses[0]?.status).toBe("completed");
+    expect(result.current.totalCachedTokens).toBe(512);
+
+    act(() => {
+      listeners.get("chat:done")?.({
+        payload: {
+          sessionId: "s-1",
+          cachedContentTokenCount: 256,
+        },
+      });
+    });
+    expect(result.current.totalCachedTokens).toBe(768);
+  });
 });

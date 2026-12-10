@@ -235,3 +235,51 @@ pub fn update_session_workspace(
     }
     result
 }
+
+/// 세션의 `context_anchor_at` 체크포인트 타임스탬프를 갱신합니다.
+pub fn update_session_context_anchor(
+    conn: &Connection,
+    session_id: &str,
+    anchor_at: i64,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "UPDATE sessions SET context_anchor_at",
+        session_id = %session_id,
+        anchor_at = anchor_at,
+        "세션 컨텍스트 앵커 갱신 시작"
+    );
+
+    let result = conn
+        .execute(
+            "UPDATE sessions SET context_anchor_at = ?1 WHERE id = ?2",
+            params![anchor_at, session_id],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(affected) => {
+            tracing::info!(
+                target: "vellum::repository",
+                query = "UPDATE sessions SET context_anchor_at",
+                session_id = %session_id,
+                affected = affected,
+                elapsed_ms = elapsed_ms,
+                "세션 컨텍스트 앵커 갱신 완료"
+            );
+            Ok(())
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::repository",
+                query = "UPDATE sessions SET context_anchor_at",
+                session_id = %session_id,
+                elapsed_ms = elapsed_ms,
+                "세션 컨텍스트 앵커 갱신 실패: {err}"
+            );
+            Err(err)
+        }
+    }
+}

@@ -2,15 +2,15 @@ use std::path::Path;
 use std::time::Instant;
 
 use serde_json::{Value, json};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::clients::{fs as fs_client, http as http_client, mcp_stdio::McpRawTool};
 use crate::domains::mcp::helper::format_namespaced_tool_name;
 use crate::domains::session::service as session_service;
 use crate::domains::tool::helper::{
     is_ignored_dir_name, is_inside_html_reference_dir, is_previewable_doc_ext,
-    resolve_path_within_root, resolve_read_only_reference_file, slice_lines,
-    strip_windows_verbatim,
+    resolve_html_reference_dir, resolve_path_within_root, resolve_read_only_reference_file,
+    slice_lines, strip_windows_verbatim,
 };
 use crate::domains::tool::model::{
     PreviewHighlight, PreviewTriggerData, ReadPreviewFileResponse, ToolDefinition,
@@ -1002,4 +1002,240 @@ pub async fn rebuild_sorted_tool_cache(state: &AppState) -> Vec<Value> {
         "결정론적 도구 스키마 캐시 재정렬 완료"
     );
     sorted
+}
+
+fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(|v| v.as_str())
+}
+
+fn arg_usize(args: &Value, key: &str) -> Option<usize> {
+    args.get(key)
+        .and_then(|v| v.as_u64())
+        .and_then(|n| usize::try_from(n).ok())
+}
+
+/// 내장 도구 9종 및 활성 외부 MCP 도구를 통합 실행합니다(`register_mcp_server`는 `chat::service` 승인 분기에서 처리).
+#[tracing::instrument(skip(app, state, args), fields(session_id = %session_id, tool_name = %tool_name))]
+pub async fn execute_tool_call(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: &str,
+    tool_name: &str,
+    args: &Value,
+) -> Result<ToolExecutionResult, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::tool::service",
+        session_id = %session_id,
+        tool_name = %tool_name,
+        "도구 통합 디스패치 시작"
+    );
+
+    let result = match tool_name {
+        "list_files" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let sub_path = arg_str(args, "subPath")
+                .or_else(|| arg_str(args, "sub_path"))
+                .map(str::to_string);
+            let max_depth = arg_usize(args, "maxDepth").or_else(|| arg_usize(args, "max_depth"));
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                list_files(&root, sub_path.as_deref(), max_depth)
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "read_file" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolExecutionFailed("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let start_line = arg_usize(args, "startLine").or_else(|| arg_usize(args, "start_line"));
+            let end_line = arg_usize(args, "endLine").or_else(|| arg_usize(args, "end_line"));
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                read_file(&root, &path, start_line, end_line)
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "write_file" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolExecutionFailed("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let content = arg_str(args, "content")
+                .ok_or_else(|| {
+                    AppError::ToolExecutionFailed("content 인자가 필요합니다.".to_string())
+                })?
+                .to_string();
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                write_file(&root, &path, &content)
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "edit_file" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolExecutionFailed("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let target = arg_str(args, "target")
+                .ok_or_else(|| {
+                    AppError::ToolExecutionFailed("target 인자가 필요합니다.".to_string())
+                })?
+                .to_string();
+            let replacement = arg_str(args, "replacement")
+                .ok_or_else(|| {
+                    AppError::ToolExecutionFailed("replacement 인자가 필요합니다.".to_string())
+                })?
+                .to_string();
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                edit_file(&root, &path, &target, &replacement)
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "search_docs" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let query = arg_str(args, "query")
+                .ok_or_else(|| {
+                    AppError::ToolExecutionFailed("query 인자가 필요합니다.".to_string())
+                })?
+                .to_string();
+            Ok(search_docs(&root, &query).await?)
+        }
+        "web_search" => {
+            let query = arg_str(args, "query").unwrap_or_default().trim();
+            if query.is_empty() {
+                return Err(AppError::ToolExecutionFailed(
+                    "query 인자가 필요합니다.".to_string(),
+                ));
+            }
+            let max_results = arg_usize(args, "maxResults").or_else(|| arg_usize(args, "max_results"));
+            match crate::shared::store::get_tavily_api_key(app)? {
+                Some(api_key) => Ok(web_search(Some(&api_key), query, max_results).await?),
+                None => Ok(ToolExecutionResult {
+                    success: false,
+                    output: json!({
+                        "error": "Tavily API 키가 설정되지 않았습니다."
+                    }),
+                    preview: None,
+                }),
+            }
+        }
+        "fetch" => {
+            let url = arg_str(args, "url").ok_or_else(|| {
+                AppError::ToolExecutionFailed("url 인자가 필요합니다.".to_string())
+            })?;
+            Ok(fetch(url).await?)
+        }
+        "read_html_reference" => {
+            let file_name = arg_str(args, "fileName")
+                .or_else(|| arg_str(args, "file_name"));
+            let res_dir = app.path().resource_dir().ok();
+            let ref_dir = resolve_html_reference_dir(res_dir.as_deref())?;
+            Ok(read_html_reference(&ref_dir, file_name)?)
+        }
+        "open_preview" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolExecutionFailed("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let query = arg_str(args, "query").map(str::to_string);
+            let start_line = arg_usize(args, "startLine").or_else(|| arg_usize(args, "start_line"));
+            let end_line = arg_usize(args, "endLine").or_else(|| arg_usize(args, "end_line"));
+            let highlight = if query.is_some() || start_line.is_some() || end_line.is_some() {
+                Some(PreviewHighlight {
+                    query,
+                    start_line,
+                    end_line,
+                })
+            } else {
+                None
+            };
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                open_preview(&root, &path, highlight)
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        _ => {
+            if let Some((server_key, raw_tool_key)) =
+                crate::domains::mcp::helper::parse_namespaced_tool_name(tool_name)
+            {
+                let (client_arc, resolved_tool_name) = {
+                    let servers = state.mcp_servers.lock().await;
+                    let found = servers.values().find(|srv| {
+                        crate::domains::mcp::helper::format_namespaced_tool_name(
+                            &srv.server_name,
+                            "",
+                        )
+                        .trim_end_matches("__")
+                            == format!("mcp__{server_key}")
+                    });
+                    let Some(srv) = found else {
+                        return Err(AppError::ToolNotFound(format!(
+                            "활성 외부 MCP 서버를 찾을 수 없습니다: {server_key}"
+                        )));
+                    };
+                    let tool_match = srv
+                        .tools
+                        .iter()
+                        .find(|t| {
+                            crate::domains::mcp::helper::format_namespaced_tool_name(
+                                &srv.server_name,
+                                &t.name,
+                            ) == tool_name
+                        })
+                        .map(|t| t.name.clone())
+                        .unwrap_or(raw_tool_key);
+                    (srv.client.clone(), tool_match)
+                };
+
+                let mut client = client_arc.lock().await;
+                let call_output = client.call_tool(&resolved_tool_name, args.clone()).await?;
+                Ok(ToolExecutionResult {
+                    success: true,
+                    output: call_output,
+                    preview: None,
+                })
+            } else {
+                return Err(AppError::ToolNotFound(format!(
+                    "지원하지 않는 도구입니다: {tool_name}"
+                )));
+            }
+        }
+    }?;
+
+    tracing::info!(
+        target: "vellum::tool::service",
+        session_id = %session_id,
+        tool_name = %tool_name,
+        success = result.success,
+        has_preview = result.preview.is_some(),
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "도구 통합 디스패치 완료"
+    );
+    Ok(result)
 }

@@ -131,3 +131,60 @@ pub async fn toggle_mcp_server(
     .instrument(span)
     .await
 }
+
+
+/// 채팅 승인 카드의 승인/취소 응답을 `oneshot` 채널로 전달하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn resolve_mcp_approval(
+    state: State<'_, AppState>,
+    request_id: String,
+    approved: bool,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_resolve_mcp_approval",
+        trace_id = %tid,
+        request_id = %request_id,
+        approved = approved
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            request_id = %request_id,
+            approved = approved,
+            "resolve_mcp_approval 진입"
+        );
+
+        let result = service::resolve_mcp_approval(&state, &request_id, approved).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(()) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                request_id = %request_id,
+                approved = approved,
+                elapsed_ms = elapsed_ms,
+                "resolve_mcp_approval 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                request_id = %request_id,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "resolve_mcp_approval 실패: {err}"
+            ),
+        }
+
+        result
+    }
+    .instrument(span)
+    .await
+}

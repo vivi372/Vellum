@@ -23,3 +23,13 @@ pub fn format_namespaced_tool_name(server_name: &str, tool_name: &str) -> String
     };
     format!("mcp__{}__{}", sanitize(server_name), sanitize(tool_name))
 }
+
+/// `mcp__<server>__<tool>` 형식의 네임스페이스 도구 이름에서 `(server, tool)`을 분리합니다.
+pub fn parse_namespaced_tool_name(namespaced: &str) -> Option<(String, String)> {
+    let rest = namespaced.strip_prefix("mcp__")?;
+    let (server, tool) = rest.split_once("__")?;
+    if server.is_empty() || tool.is_empty() {
+        return None;
+    }
+    Some((server.to_string(), tool.to_string()))
+}

@@ -3,6 +3,7 @@ import type {
   AbortChatRequest,
   GetMessagesRequest,
   GetMessagesResponse,
+  ResolveMcpApprovalRequest,
   SendChatMessageRequest,
 } from "../types/chat";
 
@@ -31,5 +32,15 @@ export async function getMessages(
     sessionId: payload.sessionId,
     limit: payload.limit,
     beforeCreatedAt: payload.beforeCreatedAt,
+  });
+}
+
+/** 채팅 승인 카드의 승인/취소 응답을 백엔드 `oneshot` 채널로 전달합니다. */
+export async function resolveMcpApproval(
+  payload: ResolveMcpApprovalRequest
+): Promise<void> {
+  return invokeCommand<void>("resolve_mcp_approval", {
+    requestId: payload.requestId,
+    approved: payload.approved,
   });
 }

@@ -330,3 +330,52 @@ pub fn fetch_context_history(
 
     result
 }
+
+
+/// 기존 메시지의 `content`를 마스킹된 본문으로 갱신합니다 (`register_mcp_server` 성공 후 민감 값 치환용).
+pub fn update_message_content(
+    conn: &Connection,
+    message_id: &str,
+    content: &str,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "UPDATE messages SET content",
+        message_id = %message_id,
+        content_len = content.len(),
+        "SQLite 메시지 본문 마스킹 갱신 시작"
+    );
+
+    let result = conn
+        .execute(
+            "UPDATE messages SET content = ?1 WHERE id = ?2",
+            params![content, message_id],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(affected) => {
+            tracing::info!(
+                target: "vellum::repository",
+                query = "UPDATE messages SET content",
+                message_id = %message_id,
+                affected = affected,
+                elapsed_ms = elapsed_ms,
+                "SQLite 메시지 본문 마스킹 갱신 완료"
+            );
+            Ok(())
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::repository",
+                query = "UPDATE messages SET content",
+                message_id = %message_id,
+                elapsed_ms = elapsed_ms,
+                "SQLite 메시지 본문 마스킹 갱신 실패: {err}"
+            );
+            Err(err)
+        }
+    }
+}

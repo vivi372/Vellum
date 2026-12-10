@@ -23,6 +23,7 @@ pub struct ActiveMcpServer {
 }
 
 /// 애플리케이션 전역 공유 상태 (`AppState`)
+#[derive(Clone)]
 pub struct AppState {
     pub db: DbPool,
     pub cancellation_tokens: Arc<Mutex<HashMap<String, ActiveChatStream>>>,

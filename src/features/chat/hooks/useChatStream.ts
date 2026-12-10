@@ -3,7 +3,12 @@ import { notifyInvokeError } from "../../../shared/api/tauriClient";
 import { TAURI_EVENTS } from "../../../shared/constants/events";
 import { useTauriEvent } from "../../../shared/hooks/useTauriEvent";
 import { abortChat, sendChatMessage } from "../api/chatApi";
-import type { ChatChunkEvent, ChatDoneEvent, ChatErrorEvent } from "../types/chat";
+import type {
+  ChatChunkEvent,
+  ChatDoneEvent,
+  ChatErrorEvent,
+  ChatToolStatusPayload,
+} from "../types/chat";
 
 export interface UseChatStreamOptions {
   sessionId: string | null;
@@ -13,7 +18,9 @@ export interface UseChatStreamOptions {
 export interface UseChatStreamResult {
   streamingText: string;
   isStreaming: boolean;
+  toolStatuses: ChatToolStatusPayload[];
   cachedContentTokenCount: number | null;
+  totalCachedTokens: number;
   sendMessage: (message: string) => Promise<void>;
   abortStream: () => Promise<void>;
 }
@@ -27,7 +34,9 @@ export function useChatStream({
 }: UseChatStreamOptions): UseChatStreamResult {
   const [streamingText, setStreamingText] = useState<string>("");
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
+  const [toolStatuses, setToolStatuses] = useState<ChatToolStatusPayload[]>([]);
   const [cachedContentTokenCount, setCachedContentTokenCount] = useState<number | null>(null);
+  const [totalCachedTokens, setTotalCachedTokens] = useState<number>(0);
 
   const streamingTextRef = useRef<string>("");
   const onStreamDoneRef = useRef(onStreamDone);
@@ -38,7 +47,9 @@ export function useChatStream({
     streamingTextRef.current = "";
     setStreamingText("");
     setIsStreaming(false);
+    setToolStatuses([]);
     setCachedContentTokenCount(null);
+    setTotalCachedTokens(0);
   }, [sessionId]);
 
   const handleChunk = useCallback(
@@ -49,6 +60,30 @@ export function useChatStream({
       streamingTextRef.current += payload.text;
       setStreamingText(streamingTextRef.current);
       setIsStreaming(true);
+    },
+    [sessionId]
+  );
+
+  const handleToolStatus = useCallback(
+    (payload: ChatToolStatusPayload) => {
+      if (!sessionId || payload.sessionId !== sessionId) {
+        return;
+      }
+      setToolStatuses((prev) => {
+        let idx = -1;
+        for (let i = prev.length - 1; i >= 0; i--) {
+          if (prev[i]?.toolName === payload.toolName && prev[i]?.status === "running") {
+            idx = i;
+            break;
+          }
+        }
+        if (idx !== -1 && payload.status !== "running") {
+          const next = [...prev];
+          next[idx] = payload;
+          return next;
+        }
+        return [...prev, payload];
+      });
     },
     [sessionId]
   );
@@ -65,6 +100,9 @@ export function useChatStream({
       setStreamingText("");
       setIsStreaming(false);
       setCachedContentTokenCount(cached);
+      if (typeof cached === "number" && cached > 0) {
+        setTotalCachedTokens((prev) => prev + cached);
+      }
 
       onStreamDoneRef.current?.(completedText, cached);
     },
@@ -87,6 +125,11 @@ export function useChatStream({
     handleChunk,
     Boolean(sessionId)
   );
+  useTauriEvent<ChatToolStatusPayload>(
+    TAURI_EVENTS.CHAT_TOOL_STATUS,
+    handleToolStatus,
+    Boolean(sessionId)
+  );
   useTauriEvent<ChatDoneEvent>(
     TAURI_EVENTS.CHAT_DONE,
     handleDone,
@@ -105,6 +148,7 @@ export function useChatStream({
       }
       streamingTextRef.current = "";
       setStreamingText("");
+      setToolStatuses([]);
       setIsStreaming(true);
       try {
         await sendChatMessage({ sessionId, message });
@@ -127,7 +171,9 @@ export function useChatStream({
   return {
     streamingText,
     isStreaming,
+    toolStatuses,
     cachedContentTokenCount,
+    totalCachedTokens,
     sendMessage,
     abortStream,
   };
