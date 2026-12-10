@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::domains::session::model::Session;
 use crate::shared::error::AppError;
@@ -145,4 +145,93 @@ pub fn delete_session_by_id(conn: &Connection, session_id: &str) -> Result<usize
             Err(AppError::from(err))
         }
     }
+}
+
+/// 세션의 `workspace_path`를 조회합니다 (`None`이면 세션 미존재).
+pub fn get_session_workspace(
+    conn: &Connection,
+    session_id: &str,
+) -> Result<Option<Option<String>>, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT workspace_path FROM sessions",
+        session_id = %session_id,
+        "세션 작업 폴더 조회 시작"
+    );
+
+    let result = conn
+        .query_row(
+            "SELECT workspace_path FROM sessions WHERE id = ?1",
+            params![session_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(ws) => tracing::info!(
+            target: "vellum::repository",
+            query = "SELECT workspace_path FROM sessions",
+            session_id = %session_id,
+            workspace_path = ?ws,
+            elapsed_ms = elapsed_ms,
+            "세션 작업 폴더 조회 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "SELECT workspace_path FROM sessions",
+            session_id = %session_id,
+            elapsed_ms = elapsed_ms,
+            "세션 작업 폴더 조회 실패: {err}"
+        ),
+    }
+    result
+}
+
+/// 세션의 `workspace_path` 및 `updated_at`을 갱신합니다.
+pub fn update_session_workspace(
+    conn: &Connection,
+    session_id: &str,
+    workspace_path: &str,
+    updated_at: i64,
+) -> Result<usize, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "UPDATE sessions SET workspace_path",
+        session_id = %session_id,
+        workspace_path = %workspace_path,
+        "세션 작업 폴더 갱신 시작"
+    );
+
+    let result = conn
+        .execute(
+            "UPDATE sessions SET workspace_path = ?2, updated_at = ?3 WHERE id = ?1",
+            params![session_id, workspace_path, updated_at],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(affected) => tracing::info!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET workspace_path",
+            session_id = %session_id,
+            workspace_path = %workspace_path,
+            affected = affected,
+            elapsed_ms = elapsed_ms,
+            "세션 작업 폴더 갱신 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET workspace_path",
+            session_id = %session_id,
+            workspace_path = %workspace_path,
+            elapsed_ms = elapsed_ms,
+            "세션 작업 폴더 갱신 실패: {err}"
+        ),
+    }
+    result
 }

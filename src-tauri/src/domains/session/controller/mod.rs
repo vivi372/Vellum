@@ -3,7 +3,7 @@ use std::time::Instant;
 use tauri::{AppHandle, State};
 use tracing::Instrument;
 
-use crate::domains::session::model::Session;
+use crate::domains::session::model::{Session, WorkspaceTreeNode};
 use crate::domains::session::service;
 use crate::shared::error::AppError;
 use crate::shared::state::AppState;
@@ -165,7 +165,6 @@ pub async fn delete_session(
         trace_id = %tid,
         session_id = %session_id
     );
-    let blocking_span = span.clone();
 
     async move {
         let started = Instant::now();
@@ -176,28 +175,8 @@ pub async fn delete_session(
             "delete_session 진입"
         );
 
-        let db = state.db.clone();
-        let join_result = tokio::task::spawn_blocking(move || {
-            let _guard = blocking_span.enter();
-            service::delete_session(&db, &session_id)
-        })
-        .await;
-
+        let result = service::delete_session_with_state(&state, &session_id).await;
         let elapsed_ms = started.elapsed().as_millis() as u64;
-        let result = match join_result {
-            Ok(inner) => inner,
-            Err(join_err) => {
-                let err = AppError::InternalFailed(format!("작업 스레드 오류: {join_err}"));
-                tracing::error!(
-                    target: "vellum::controller",
-                    trace_id = %tid,
-                    error_code = %err.code(),
-                    elapsed_ms = elapsed_ms,
-                    "delete_session 스레드 실패: {err}"
-                );
-                return Err(err);
-            }
-        };
 
         match &result {
             Ok(()) => tracing::info!(
@@ -213,6 +192,114 @@ pub async fn delete_session(
                 error_code = %err.code(),
                 elapsed_ms = elapsed_ms,
                 "delete_session 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 세션의 활성 작업 폴더를 즉시 전환하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn set_session_workspace(
+    state: State<'_, AppState>,
+    session_id: String,
+    path: String,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_set_session_workspace",
+        trace_id = %tid,
+        session_id = %session_id,
+        path = %path
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            session_id = %session_id,
+            path = %path,
+            "set_session_workspace 진입"
+        );
+
+        let result = service::set_session_workspace(&state, &session_id, &path).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(()) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                result = "()",
+                elapsed_ms = elapsed_ms,
+                "set_session_workspace 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "set_session_workspace 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 작업 폴더 내 `.md`/`.html` 문서 및 하위 폴더를 1뎁스 지연 로딩으로 조회하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn get_workspace_tree(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    sub_path: Option<String>,
+    trace_id: Option<String>,
+) -> Result<Vec<WorkspaceTreeNode>, AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_get_workspace_tree",
+        trace_id = %tid,
+        session_id = %session_id,
+        sub_path = ?sub_path
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            session_id = %session_id,
+            sub_path = ?sub_path,
+            "get_workspace_tree 진입"
+        );
+
+        let result =
+            service::get_workspace_tree_for_session(&app, &state, &session_id, sub_path).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(nodes) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                count = nodes.len(),
+                elapsed_ms = elapsed_ms,
+                "get_workspace_tree 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "get_workspace_tree 실패: {err}"
             ),
         }
         result

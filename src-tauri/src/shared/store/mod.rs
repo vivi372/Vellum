@@ -19,6 +19,9 @@ pub const KEY_SELECTED_MODEL: &str = "selected_model";
 /// 정적 시스템 프롬프트 저장 키 (`snake_case`)
 pub const KEY_SYSTEM_PROMPT: &str = "system_prompt";
 
+/// Tavily 웹 검색 API 키 저장 키 (`snake_case`)
+pub const KEY_TAVILY_API_KEY: &str = "tavily_api_key";
+
 /// 기본 Gemini 모델 ID (`Gemini 4 Hydrogen`)
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-4-hydrogen";
 
@@ -50,7 +53,14 @@ pub fn get_default_workspace_path(app: &AppHandle) -> Result<Option<String>, App
     Ok(read_trimmed_string(&store, KEY_DEFAULT_WORKSPACE_PATH))
 }
 
-/// `tauri-plugin-store`에서 Gemini API 키, 선택 모델, 정적 시스템 프롬프트를 조회합니다 (Unit 4 이전 폴백 지원).
+/// `tauri-plugin-store`에서 Tavily API 키(`tavily_api_key`)를 조회합니다.
+pub fn get_tavily_api_key(app: &AppHandle) -> Result<Option<String>, AppError> {
+    let store = app
+        .store(STORE_FILE_NAME)
+        .map_err(|e| AppError::StoreReadFailed(e.to_string()))?;
+
+    Ok(read_trimmed_string(&store, KEY_TAVILY_API_KEY))
+}
 pub fn get_gemini_store_config(app: &AppHandle) -> Result<GeminiStoreConfig, AppError> {
     let store = app
         .store(STORE_FILE_NAME)

@@ -9,7 +9,10 @@ use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
 use crate::domains::chat::controller::{abort_chat, get_messages, send_chat_message};
-use crate::domains::session::controller::{create_session, delete_session, get_sessions};
+use crate::domains::session::controller::{
+    create_session, delete_session, get_sessions, get_workspace_tree, set_session_workspace,
+};
+use crate::domains::tool::controller::read_preview_file;
 use crate::shared::db::DbPool;
 use crate::shared::state::AppState;
 
@@ -54,7 +57,10 @@ pub fn run() {
             delete_session,
             send_chat_message,
             abort_chat,
-            get_messages
+            get_messages,
+            set_session_workspace,
+            get_workspace_tree,
+            read_preview_file
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

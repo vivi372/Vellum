@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STRATEGY 27 — 차세대 AI 문서 플랫폼 전환 전략 보고서</title>
+
+  <!--
+    오프라인(Tauri iframe) 환경에서는 시스템 한글 폰트 스택으로 즉시 렌더링되며,
+    온라인 환경에서는 Pretendard(본문)와 Noto Serif KR(에디토리얼 제목/KPI)을 로드합니다.
+  -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS (OffBall Editorial Grid + Fiona Vilmer Typography)
+       - 둥근 모서리(0px)와 그림자를 제거하고, 웜 오프화이트 지면 위에
+         1px 실선 그리드, 초대형 타이틀, 5색 카테고리 바, 직각 컬러 태그로 구성합니다.
+       ========================================================================== */
+    :root {
+      /* Editorial Paper & Ink */
+      --bg-page: #f4f3ef;         /* OffBall 스타일 웜 오프화이트 지면 */
+      --bg-card: #ffffff;
+      --bg-subtle: #eceae3;
+      --bg-hero: #0d0e11;         /* 고대비 리치 블랙 */
+
+      --text-main: #0a0a0a;
+      --text-secondary: #27272a;
+      --text-muted: #52525b;
+      --text-inverse: #f4f3ef;
+
+      /* OffBall Signature Palette & Semantic Accents */
+      --c-sand: #d8d1c2;
+      --c-burgundy: #580b2a;
+      --c-sky: #8ec5fc;
+      --c-black: #0a0a0a;
+      --c-coral: #ef3b39;
+
+      --accent-blue: #2563eb;
+      --accent-teal: #0d9488;
+      --accent-amber: #d97706;
+      --accent-red: #ef3b39;
+
+      /* Hairline Rules (No Rounded Corners / No Drop Shadows) */
+      --rule-strong: #0a0a0a;
+      --rule-hairline: #d4d2ca;
+      --radius: 0px;
+
+      /* Typography */
+      --font-sans: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      --font-serif: 'Noto Serif KR', 'Batang', Georgia, serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* ==========================================================================
+       2. RESET & BASE CANVAS
+       ========================================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.65;
+      letter-spacing: -0.015em;
+      padding: 28px 24px 72px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .report-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+
+    /* Fiona Vilmer 스타일: 초소형 인덱스 라벨 + 얇은 구분선 + 우아한 명조 제목 */
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      padding-top: 10px;
+      padding-bottom: 12px;
+      border-top: 2px solid var(--rule-strong);
+      border-bottom: 1px solid var(--rule-hairline);
+      margin-bottom: 0;
+    }
+
+    .section-kicker {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .section-title {
+      font-family: var(--font-serif);
+      font-size: 1.55rem;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.025em;
+      color: var(--text-main);
+    }
+
+    .section-desc {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      text-align: right;
+    }
+
+    /* ==========================================================================
+       3. COMPONENT 1: OffBall 마스트헤드 + 5색 컬러 바 + 비대칭 히어로 (.report-hero)
+       ========================================================================== */
+    .masthead {
+      display: grid;
+      grid-template-columns: 1fr minmax(240px, 340px);
+      align-items: end;
+      gap: 24px;
+      padding-bottom: 14px;
+    }
+
+    .masthead-brand {
+      font-family: var(--font-serif);
+      font-size: clamp(2.8rem, 6.2vw, 5.2rem);
+      font-weight: 900;
+      line-height: 0.92;
+      letter-spacing: -0.05em;
+      color: var(--text-main);
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 0.06em;
+    }
+
+    /* OffBall '25' 레퍼런스를 오마주한 순수 CSS 스트라이프 그래픽 숫자 */
+    .masthead-num {
+      display: inline-block;
+      font-family: var(--font-serif);
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      background-image: repeating-linear-gradient(
+        to bottom,
+        var(--c-black) 0px,
+        var(--c-black) 5px,
+        var(--c-sky) 5px,
+        var(--c-sky) 11px
+      );
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      padding-right: 4px;
+    }
+
+    .masthead-aside {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 6px;
+    }
+
+    .masthead-lead {
+      font-size: 0.92rem;
+      font-weight: 700;
+      line-height: 1.45;
+      color: var(--text-main);
+    }
+
+    .masthead-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      border-top: 1px solid var(--rule-hairline);
+      padding-top: 8px;
+    }
+
+    /* OffBall 시그니처: 5색 직각 카테고리 세그먼트 바 */
+    .editorial-color-bar {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .color-seg {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      text-align: center;
+      padding: 7px 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .color-seg.seg-sand     { background-color: var(--c-sand);     color: var(--c-black); }
+    .color-seg.seg-burgundy { background-color: var(--c-burgundy); color: #ffffff; }
+    .color-seg.seg-sky      { background-color: var(--c-sky);      color: var(--c-black); }
+    .color-seg.seg-black    { background-color: var(--c-black);    color: #ffffff; }
+    .color-seg.seg-coral    { background-color: var(--c-coral);    color: #ffffff; }
+
+    /* OffBall 메인 비대칭 그리드: 좌측 다크 피처 + 우측 실선 스택 리스트 */
+    .report-hero {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      border-top: 1px solid var(--rule-strong);
+      border-bottom: 1px solid var(--rule-strong);
+      background-color: var(--bg-page);
+    }
+
+    .hero-feature-dark {
+      background-color: var(--bg-hero);
+      color: var(--text-inverse);
+      padding: 36px 38px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 28px;
+      position: relative;
+    }
+
+    .hero-feature-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+      padding-bottom: 14px;
+    }
+
+    .hero-kicker {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--c-sky);
+    }
+
+    .hero-title {
+      font-family: var(--font-serif);
+      font-size: 2.05rem;
+      font-weight: 700;
+      line-height: 1.26;
+      letter-spacing: -0.025em;
+      color: #ffffff;
+    }
+
+    .hero-summary {
+      font-size: 0.96rem;
+      line-height: 1.65;
+      color: #d4d4d8;
+      border-left: 3px solid var(--c-coral);
+      padding-left: 16px;
+    }
+
+    .hero-summary strong {
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    /* 우측 OffBall 스타일 스택 브리핑 리스트 */
+    .hero-stack-list {
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--rule-hairline);
+    }
+
+    .hero-stack-item {
+      flex: 1;
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--rule-hairline);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      background-color: var(--bg-page);
+    }
+
+    .hero-stack-item:last-child {
+      border-bottom: none;
+    }
+
+    .hero-stack-headline {
+      font-family: var(--font-serif);
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: var(--text-main);
+      line-height: 1.35;
+    }
+
+    .hero-stack-sub {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    /* ==========================================================================
+       4. OffBall 스타일 직각 컬러 마이크로 태그 & 상태 뱃지 (.pill-*)
+       ========================================================================== */
+    .tag-solid,
+    .pill-green,
+    .pill-amber,
+    .pill-red,
+    .pill-blue {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border-radius: 0px;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .tag-coral    { background-color: var(--c-coral);    color: #ffffff; }
+    .tag-burgundy { background-color: var(--c-burgundy); color: #ffffff; }
+    .tag-black    { background-color: var(--c-black);    color: #ffffff; }
+    .tag-sky      { background-color: var(--c-sky);      color: var(--c-black); }
+
+    .pill-green { background-color: #0d9488; color: #ffffff; }
+    .pill-blue  { background-color: var(--c-sky); color: var(--c-black); }
+    .pill-amber { background-color: #f59e0b; color: var(--c-black); }
+    .pill-red   { background-color: var(--c-coral); color: #ffffff; }
+
+    /* ==========================================================================
+       5. COMPONENT 2: 핵심 지표 KPI 그리드 (.kpi-grid)
+       - 떠 있는 카드 대신 1px 실선으로 칼같이 맞물린 신문/리서치 그리드
+       ========================================================================== */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-top: 2px solid var(--rule-strong);
+      border-bottom: 1px solid var(--rule-strong);
+      background-color: var(--bg-card);
+    }
+
+    .kpi-grid.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .kpi-card {
+      padding: 22px 24px;
+      border-right: 1px solid var(--rule-hairline);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      break-inside: avoid;
+    }
+
+    .kpi-card:last-child {
+      border-right: none;
+    }
+
+    .kpi-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .kpi-label-en {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .kpi-label-ko {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .kpi-value {
+      font-family: var(--font-serif);
+      font-size: 2.35rem;
+      font-weight: 900;
+      line-height: 1.05;
+      letter-spacing: -0.04em;
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-value small {
+      font-family: var(--font-sans);
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-left: 3px;
+    }
+
+    .kpi-footer {
+      padding-top: 10px;
+      border-top: 1px solid var(--rule-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       6. COMPONENT 3: 핵심 인사이트 / 결론 하이라이트 (.executive-callout)
+       - 직각 2단 실선 분할 + 좌측 4px 컬러 보더
+       ========================================================================== */
+    .callout-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      border: 1px solid var(--rule-hairline);
+      background-color: var(--bg-card);
+    }
+
+    .executive-callout {
+      padding: 24px 26px;
+      border-left: 5px solid var(--c-black);
+      display: flex;
+      gap: 16px;
+      align-items: flex-start;
+      break-inside: avoid;
+    }
+
+    .executive-callout + .executive-callout {
+      border-left: 5px solid var(--accent-amber);
+    }
+
+    .executive-callout.is-emerald {
+      border-left-color: var(--accent-teal);
+    }
+
+    .executive-callout.is-amber {
+      border-left-color: var(--c-coral);
+      background-color: #faf9f6;
+    }
+
+    .callout-icon {
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--rule-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--text-main);
+      background-color: var(--bg-page);
+    }
+
+    .executive-callout.is-emerald .callout-icon {
+      border-color: var(--accent-teal);
+      color: var(--accent-teal);
+    }
+
+    .executive-callout.is-amber .callout-icon {
+      border-color: var(--c-coral);
+      color: var(--c-coral);
+    }
+
+    .callout-title {
+      font-family: var(--font-serif);
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin: 8px 0 6px;
+      line-height: 1.35;
+    }
+
+    .callout-body {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    /* ==========================================================================
+       7. COMPONENT 4: 2단·3단 비교 매트릭스 (.comparison-grid)
+       - 1px 실선으로 맞물린 3열 그리드 / 권장안(.is-recommended)은 다크 헤더로 강렬한 대비
+       ========================================================================== */
+    .comparison-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--rule-strong);
+      border-left: 1px solid var(--rule-hairline);
+      border-right: 1px solid var(--rule-hairline);
+      background-color: var(--bg-card);
+    }
+
+    .comparison-grid.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .compare-card {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--rule-hairline);
+      break-inside: avoid;
+    }
+
+    .compare-card:last-child {
+      border-right: none;
+    }
+
+    .compare-head {
+      padding: 20px 22px;
+      border-bottom: 1px solid var(--rule-hairline);
+      background-color: var(--bg-page);
+    }
+
+    /* 최종 권장안: OffBall의 다크 피처 감성으로 헤더를 반전 강조 */
+    .compare-card.is-recommended .compare-head {
+      background-color: var(--bg-hero);
+      color: #ffffff;
+      border-bottom: 3px solid var(--c-sky);
+    }
+
+    .compare-badges {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .compare-code {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .compare-card.is-recommended .compare-code {
+      color: var(--c-sky);
+    }
+
+    .compare-name {
+      font-family: var(--font-serif);
+      font-size: 1.24rem;
+      font-weight: 700;
+      line-height: 1.3;
+      margin-bottom: 4px;
+    }
+
+    .compare-price {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .compare-card.is-recommended .compare-price {
+      color: #d4d4d8;
+    }
+
+    .compare-body {
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      flex: 1;
+    }
+
+    .compare-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+      flex: 1;
+    }
+
+    .compare-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .mark-pro { color: var(--accent-teal); font-weight: 900; flex-shrink: 0; }
+    .mark-con { color: var(--c-coral);     font-weight: 900; flex-shrink: 0; }
+
+    .compare-metrics {
+      padding-top: 14px;
+      border-top: 1px solid var(--rule-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* ==========================================================================
+       8. COMPONENT 5: 단계별 프로세스 / 로드맵 플로우 (.step-flow)
+       - 직각 4열 인덱스 그리드 + 대형 명조 번호 + 모노 기간 라벨
+       ========================================================================== */
+    .step-flow {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--rule-strong);
+      border-left: 1px solid var(--rule-hairline);
+      border-right: 1px solid var(--rule-hairline);
+      background-color: var(--bg-card);
+    }
+
+    .step-card {
+      padding: 22px;
+      border-right: 1px solid var(--rule-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      break-inside: avoid;
+    }
+
+    .step-card:last-child {
+      border-right: none;
+    }
+
+    .step-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+
+    .step-num {
+      font-family: var(--font-serif);
+      font-size: 1.8rem;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--text-main);
+    }
+
+    .step-arrow {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .step-title {
+      font-family: var(--font-serif);
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .step-desc {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      line-height: 1.58;
+      flex: 1;
+    }
+
+    /* ==========================================================================
+       9. COMPONENT 6: 순수 CSS 직각 프로그레스 바 (.metric-bar)
+       ========================================================================== */
+    .metric-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      width: 100%;
+    }
+
+    .metric-bar-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .metric-bar-val {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .metric-track {
+      width: 100%;
+      height: 7px;
+      background-color: var(--bg-subtle);
+      border-radius: 0px;
+      overflow: hidden;
+    }
+
+    .metric-fill {
+      height: 100%;
+      background-color: var(--c-black);
+    }
+
+    .metric-fill.bar-teal  { background-color: var(--accent-teal); }
+    .metric-fill.bar-sky   { background-color: var(--accent-blue); }
+    .metric-fill.bar-amber { background-color: var(--accent-amber); }
+    .metric-fill.bar-red   { background-color: var(--c-coral); }
+
+    /* ==========================================================================
+       10. COMPONENT 7: 에디토리얼 데이터 테이블 (.styled-table)
+       ========================================================================== */
+    .table-wrap {
+      background-color: var(--bg-card);
+      border-left: 1px solid var(--rule-hairline);
+      border-right: 1px solid var(--rule-hairline);
+      border-bottom: 2px solid var(--rule-strong);
+      overflow-x: auto;
+      break-inside: avoid;
+    }
+
+    .styled-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.87rem;
+      text-align: left;
+    }
+
+    .styled-table thead th {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 13px 16px;
+      border-bottom: 1.5px solid var(--rule-strong);
+      white-space: nowrap;
+    }
+
+    .styled-table tbody td {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--rule-hairline);
+      color: var(--text-secondary);
+      vertical-align: middle;
+    }
+
+    .styled-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .styled-table tbody tr:hover {
+      background-color: #faf9f5;
+    }
+
+    .cell-strong {
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .cell-highlight {
+      background-color: #eef6ff;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .cell-mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Footer */
+    .report-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-top: 14px;
+      border-top: 2px solid var(--rule-strong);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       11. RESPONSIVE BREAKPOINTS
+       ========================================================================== */
+    @media (max-width: 980px) {
+      .masthead { grid-template-columns: 1fr; }
+      .report-hero { grid-template-columns: 1fr; }
+      .hero-stack-list { border-left: none; border-top: 1px solid var(--rule-strong); }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .kpi-card:nth-child(2) { border-right: none; }
+      .kpi-card:nth-child(1),
+      .kpi-card:nth-child(2) { border-bottom: 1px solid var(--rule-hairline); }
+      .comparison-grid,
+      .callout-grid { grid-template-columns: 1fr; }
+      .compare-card { border-right: none; border-bottom: 1px solid var(--rule-hairline); }
+      .step-flow { grid-template-columns: repeat(2, 1fr); }
+      .step-card:nth-child(2) { border-right: none; }
+      .step-card:nth-child(1),
+      .step-card:nth-child(2) { border-bottom: 1px solid var(--rule-hairline); }
+    }
+
+    @media (max-width: 640px) {
+      body { padding: 16px 12px 44px; }
+      .editorial-color-bar { grid-template-columns: repeat(2, 1fr); }
+      .editorial-color-bar .color-seg:last-child { grid-column: span 2; }
+      .hero-feature-dark { padding: 26px 22px; }
+      .hero-title { font-size: 1.55rem; }
+      .kpi-grid,
+      .kpi-grid.cols-3,
+      .step-flow { grid-template-columns: 1fr; }
+      .kpi-card,
+      .step-card { border-right: none; border-bottom: 1px solid var(--rule-hairline); }
+      .section-head { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .section-desc { text-align: left; }
+    }
+
+    /* ==========================================================================
+       12. PRINT & PDF EXPORT (@media print)
+       ========================================================================== */
+    @media print {
+      @page {
+        size: A4;
+        margin: 12mm 10mm;
+      }
+
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      body {
+        background-color: #ffffff;
+        padding: 0;
+        font-size: 9.5pt;
+      }
+
+      .report-shell {
+        max-width: 100%;
+        gap: 20px;
+      }
+
+      .kpi-card,
+      .executive-callout,
+      .compare-card,
+      .step-card,
+      .table-wrap,
+      .report-hero {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .section-head {
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <main class="report-shell">
+
+    <!-- ========================================================================
+         [컴포넌트 1: OffBall 마스트헤드 + 5색 카테고리 바 + .report-hero]
+         사용 용도: 보고서 최상단 표지/브리핑 영역.
+         좌측 대형 타이틀과 우측 요약, 5색 섹션 인덱스 바, 그리고 좌(다크 결론)/우(핵심 스택)
+         비대칭 그리드로 3초 만에 문서 전체의 무게감과 결론을 전달합니다.
+         ======================================================================== -->
+    <section aria-label="보고서 마스트헤드 및 핵심 브리핑">
+      <div class="masthead">
+        <div class="masthead-brand">
+          <span>STRATEGY</span><span class="masthead-num">27</span>
+        </div>
+        <div class="masthead-aside">
+          <p class="masthead-lead">
+            차세대 로컬 우선(Local-First) 하이브리드 AI 문서 플랫폼 전환 및 클라우드 인프라 비용 최적화 전략 보고서.
+          </p>
+          <div class="masthead-meta">
+            <span>DATE: 2026.12.10</span>
+            <span>VER 2.1</span>
+            <span>플랫폼 아키텍처팀</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- OffBall 시그니처 5색 직각 카테고리 바 -->
+      <nav class="editorial-color-bar" aria-label="보고서 구성 인덱스">
+        <span class="color-seg seg-sand">01 EXECUTIVE BRIEF</span>
+        <span class="color-seg seg-burgundy">02 ARCHITECTURE</span>
+        <span class="color-seg seg-sky">03 COST &amp; ROI</span>
+        <span class="color-seg seg-black">04 ROADMAP</span>
+        <span class="color-seg seg-coral">05 FINAL DECISION</span>
+      </nav>
+
+      <!-- 비대칭 에디토리얼 히어로 (좌: 다크 피처 / 우: 실선 스택 요약) -->
+      <header class="report-hero">
+        <div class="hero-feature-dark">
+          <div class="hero-feature-top">
+            <span class="hero-kicker">EXECUTIVE SUMMARY &middot; CORE DECISION</span>
+            <span class="tag-solid tag-coral">APPROVAL REQUESTED</span>
+          </div>
+
+          <h1 class="hero-title">
+            Tauri 로컬 우선 하이브리드 전환으로 연간 인프라 비용 64% 절감 및 기밀 유출 원천 차단
+          </h1>
+
+          <p class="hero-summary">
+            기존 중앙집중형 SaaS 문서 파이프라인을 <strong>로컬 렌더링 + 선택적 LLM 라우팅(B안)</strong>으로 재편할 경우, 연간 운영비 <strong>1.84억 원 절감</strong>과 <strong>4.2개월 내 초기 투자 회수</strong>가 확정적으로 달성됩니다.
+          </p>
+        </div>
+
+        <aside class="hero-stack-list" aria-label="핵심 브리핑 하이라이트">
+          <div class="hero-stack-item">
+            <span class="tag-solid tag-coral">COST IMPACT</span>
+            <h2 class="hero-stack-headline">연간 OpEx 2.86억 → 1.02억 원 축소</h2>
+            <p class="hero-stack-sub">유료 SaaS 좌석 라이선스(1.44억) 전액 해지 및 로컬 캐싱 기반 LLM 토큰 26% 절감.</p>
+          </div>
+          <div class="hero-stack-item">
+            <span class="tag-solid tag-burgundy">SECURITY</span>
+            <h2 class="hero-stack-headline">사내 기밀 원문 외부 전송률 0.0%</h2>
+            <p class="hero-stack-sub">문서 파싱·PDF 출력을 단말 내부에서 완결하고, 외부 API 호출 전 온디바이스 마스킹 적용.</p>
+          </div>
+          <div class="hero-stack-item">
+            <span class="tag-solid tag-black">PERFORMANCE</span>
+            <h2 class="hero-stack-headline">평균 문서 렌더링 지연 24ms (8.5배 향상)</h2>
+            <p class="hero-stack-sub">네트워크 의존 없는 오프라인 즉시 열람 및 대용량 보고서 A4 인쇄 엔진 내장.</p>
+          </div>
+        </aside>
+      </header>
+    </section>
+
+    <!-- ========================================================================
+         [컴포넌트 2: .kpi-grid]
+         사용 용도: 핵심 성과 지표 4개(또는 .cols-3로 3개)를 1px 실선 그리드로 배치.
+         ======================================================================== -->
+    <section aria-label="핵심 성과 지표">
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <div>
+              <span class="kpi-label-en">ANNUAL TCO SAVING</span>
+              <span class="kpi-label-ko">연간 인프라 비용 절감</span>
+            </div>
+            <span class="pill-green">-64.2%</span>
+          </div>
+          <div class="kpi-value">1.84<small>억 원</small></div>
+          <div class="kpi-footer">
+            <span>2.86억 → 1.02억</span>
+            <strong>CONFIRMED</strong>
+          </div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <div>
+              <span class="kpi-label-en">RENDERING LATENCY</span>
+              <span class="kpi-label-ko">평균 문서 렌더링 속도</span>
+            </div>
+            <span class="pill-blue">8.5X FASTER</span>
+          </div>
+          <div class="kpi-value">24<small>ms</small></div>
+          <div class="kpi-footer">
+            <span>기존 205ms 대비</span>
+            <strong>EXCEEDED</strong>
+          </div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <div>
+              <span class="kpi-label-en">ROI PAYBACK</span>
+              <span class="kpi-label-ko">초기 투자 회수 기간</span>
+            </div>
+            <span class="pill-green">EARLY ROI</span>
+          </div>
+          <div class="kpi-value">4.2<small>개월</small></div>
+          <div class="kpi-footer">
+            <span>구축비 6,400만 기준</span>
+            <strong>2027 Q2</strong>
+          </div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <div>
+              <span class="kpi-label-en">EXTERNAL LEAKAGE</span>
+              <span class="kpi-label-ko">기밀 문서 외부 전송률</span>
+            </div>
+            <span class="pill-amber">ISO READY</span>
+          </div>
+          <div class="kpi-value">0.0<small>%</small></div>
+          <div class="kpi-footer">
+            <span>온디바이스 전처리</span>
+            <strong>ZERO TRUST</strong>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         [컴포넌트 3: .executive-callout]
+         사용 용도: 최종 권고안(.is-emerald)과 사전 대응 리스크(.is-amber)를
+         나란히 배치해 의사결정 포인트를 명확히 전달합니다.
+         ======================================================================== -->
+    <section aria-label="최종 권고 및 리스크">
+      <div class="callout-grid">
+        <div class="executive-callout is-emerald">
+          <div class="callout-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
+          <div>
+            <span class="pill-green">RECOMMENDATION</span>
+            <h2 class="callout-title">B안(로컬 하이브리드) 즉시 착수 및 파일럿 배포 승인 요청</h2>
+            <p class="callout-body">
+              문서 렌더링·PDF 변환을 사용자 PC(Tauri)에서 처리하고 LLM 추론만 선택적 라우팅함으로써, <strong>비용 효율과 보안 컴플라이언스를 동시에 달성</strong>하는 유일한 대안입니다.
+            </p>
+          </div>
+        </div>
+
+        <div class="executive-callout is-amber">
+          <div class="callout-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square">
+              <line x1="12" y1="8" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </div>
+          <div>
+            <span class="pill-red">KEY RISK MITIGATION</span>
+            <h2 class="callout-title">구형 사내 단말(RAM 8GB 미만) 로컬 인덱싱 부하 관리</h2>
+            <p class="callout-body">
+              전체 임직원 중 14%(85대)가 구형 노트북을 사용 중입니다. 대용량 PDF 처리 시 메모리 스파이크를 막기 위해 <strong>워커 스레드 상한(2코어) 및 증분 색인</strong>을 1차 릴리즈에 필수 포함합니다.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         [컴포넌트 4 & 6: .comparison-grid + .metric-bar]
+         사용 용도: A안/B안/C안 아키텍처 비교 매트릭스.
+         권장안(.is-recommended)은 다크 헤더로 대비를 주고 하단에 직각 게이지 바를 배치합니다.
+         ======================================================================== -->
+    <section aria-label="아키텍처 대안 비교">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">SECTION 01 &middot; ARCHITECTURE MATRIX</span>
+          <h2 class="section-title">전환 아키텍처 3개 대안 비교 평가</h2>
+        </div>
+        <p class="section-desc">SCORING: COST / SECURITY / SCALABILITY</p>
+      </div>
+
+      <div class="comparison-grid">
+        <!-- Option A -->
+        <article class="compare-card">
+          <div class="compare-head">
+            <div class="compare-badges">
+              <span class="compare-code">OPTION A &middot; STATUS QUO</span>
+              <span class="pill-red">NOT RECOMMENDED</span>
+            </div>
+            <h3 class="compare-name">기존 클라우드 SaaS 유지</h3>
+            <p class="compare-price">ANNUAL OPEX: 2.86억 원</p>
+          </div>
+          <div class="compare-body">
+            <ul class="compare-list">
+              <li><span class="mark-pro">+</span> 별도 구축 기간 없이 현행 즉시 운영 가능</li>
+              <li><span class="mark-pro">+</span> 사용자 단말 사양과 무관한 웹 접근성</li>
+              <li><span class="mark-con">-</span> 인원 증가에 비례한 좌석·API 비용 급증</li>
+              <li><span class="mark-con">-</span> 내부 기밀 원문의 외부 클라우드 상시 전송</li>
+            </ul>
+            <div class="compare-metrics">
+              <div class="metric-bar">
+                <div class="metric-bar-head"><span>비용 효율성</span><span class="metric-bar-val">32 / 100</span></div>
+                <div class="metric-track"><div class="metric-fill bar-red" style="width: 32%;"></div></div>
+              </div>
+              <div class="metric-bar">
+                <div class="metric-bar-head"><span>보안 통제력</span><span class="metric-bar-val">40 / 100</span></div>
+                <div class="metric-track"><div class="metric-fill bar-amber" style="width: 40%;"></div></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Option B (Recommended) -->
+        <article class="compare-card is-recommended">
+          <div class="compare-head">
+            <div class="compare-badges">
+              <span class="compare-code">OPTION B &middot; HYBRID</span>
+              <span class="tag-solid tag-sky">RECOMMENDED</span>
+            </div>
+            <h3 class="compare-name">Tauri 로컬 우선 하이브리드</h3>
+            <p class="compare-price">ANNUAL OPEX: 1.02억 원 (초기 6,400만)</p>
+          </div>
+          <div class="compare-body">
+            <ul class="compare-list">
+              <li><span class="mark-pro">+</span> 로컬 렌더링·PDF 출력으로 서버 비용 64% 절감</li>
+              <li><span class="mark-pro">+</span> 오프라인 문서 열람 및 24ms 초고속 응답</li>
+              <li><span class="mark-pro">+</span> 민감정보 온디바이스 마스킹 후 API 호출</li>
+              <li><span class="mark-con">-</span> 데스크톱 앱 자동 업데이트 파이프라인 관리 필요</li>
+            </ul>
+            <div class="compare-metrics">
+              <div class="metric-bar">
+                <div class="metric-bar-head"><span>비용 효율성</span><span class="metric-bar-val">92 / 100</span></div>
+                <div class="metric-track"><div class="metric-fill bar-teal" style="width: 92%;"></div></div>
+              </div>
+              <div class="metric-bar">
+                <div class="metric-bar-head"><span>보안 통제력</span><span class="metric-bar-val">96 / 100</span></div>
+                <div class="metric-track"><div class="metric-fill bar-sky" style="width: 96%;"></div></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Option C -->
+        <article class="compare-card">
+          <div class="compare-head">
+            <div class="compare-badges">
+              <span class="compare-code">OPTION C &middot; ON-PREMISE</span>
+              <span class="pill-amber">OVER BUDGET</span>
+            </div>
+            <h3 class="compare-name">사내 GPU 온프레미스 구축</h3>
+            <p class="compare-price">CAPEX 4.5억 + OPEX 0.95억 / 년</p>
+          </div>
+          <div class="compare-body">
+            <ul class="compare-list">
+              <li><span class="mark-pro">+</span> 완전 폐쇄망 운영으로 최고 수준 보안 확보</li>
+              <li><span class="mark-pro">+</span> 외부 API 장애 및 요금 정책 변동 영향 없음</li>
+              <li><span class="mark-con">-</span> 초기 GPU 서버 도입비 과다 (ROI 3년 이상)</li>
+              <li><span class="mark-con">-</span> 최신 프론티어 모델 대비 추론 품질 열세</li>
+            </ul>
+            <div class="compare-metrics">
+              <div class="metric-bar">
+                <div class="metric-bar-head"><span>비용 효율성</span><span class="metric-bar-val">28 / 100</span></div>
+                <div class="metric-track"><div class="metric-fill bar-red" style="width: 28%;"></div></div>
+              </div>
+              <div class="metric-bar">
+                <div class="metric-bar-head"><span>보안 통제력</span><span class="metric-bar-val">99 / 100</span></div>
+                <div class="metric-track"><div class="metric-fill bar-teal" style="width: 99%;"></div></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         [컴포넌트 5: .step-flow]
+         사용 용도: 01 → 02 → 03 → 04 추진 일정 및 실행 로드맵 플로우.
+         ======================================================================== -->
+    <section aria-label="단계별 추진 로드맵">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">SECTION 02 &middot; EXECUTION ROADMAP</span>
+          <h2 class="section-title">16주 단계별 전환 실행 계획</h2>
+        </div>
+        <p class="section-desc">TIMELINE: 2027.01 → 2027.04 (16 WEEKS)</p>
+      </div>
+
+      <div class="step-flow">
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num">01</span>
+            <span class="step-arrow">W1–W4 →</span>
+          </div>
+          <h3 class="step-title">코어 엔진 및 템플릿 표준화</h3>
+          <p class="step-desc">Tauri 2.0 쉘 구축, 단일 HTML 보고서 레퍼런스 5종 확정 및 오프라인 PDF 출력 엔진 검증.</p>
+          <span class="pill-blue">DESIGN DONE</span>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num">02</span>
+            <span class="step-arrow">W5–W9 →</span>
+          </div>
+          <h3 class="step-title">보안 게이트웨이 &amp; AI 연동</h3>
+          <p class="step-desc">온디바이스 개인정보 마스킹 필터 적용 및 사내 LLM 프록시 라우팅, 토큰 사용량 관제 연동.</p>
+          <span class="pill-amber">SCHEDULED</span>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num">03</span>
+            <span class="step-arrow">W10–W13 →</span>
+          </div>
+          <h3 class="step-title">선도 부서 파일럿 검증</h3>
+          <p class="step-desc">전략기획·재무팀 60명 대상 4주 시범 운영. 저사양 PC 메모리 프로파일링 및 UX 피드백 반영.</p>
+          <span class="pill-amber">PILOT TEST</span>
+        </article>
+
+        <article class="step-card">
+          <div class="step-top">
+            <span class="step-num">04</span>
+            <span class="step-arrow">W14–W16</span>
+          </div>
+          <h3 class="step-title">전사 배포 및 구 SaaS 종료</h3>
+          <p class="step-desc">전 임직원 600명 자동 배포 완료, 기존 유료 문서 SaaS 라이선스 해지 및 비용 절감 실현.</p>
+          <span class="pill-green">FINAL LAUNCH</span>
+        </article>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         [컴포넌트 7: .styled-table + .metric-bar + .pill-*]
+         사용 용도: 항목별 연간 비용 명세, 절감 기여도 게이지, 상태 태그를 결합한 데이터 표.
+         ======================================================================== -->
+    <section aria-label="세부 비용 및 절감 내역">
+      <div class="section-head">
+        <div>
+          <span class="section-kicker">SECTION 03 &middot; FINANCIAL BREAKDOWN</span>
+          <h2 class="section-title">항목별 연간 운영 비용(OpEx) 비교 명세</h2>
+        </div>
+        <p class="section-desc">UNIT: MILLION KRW / VAT EXCL. (600 SEATS)</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="styled-table">
+          <thead>
+            <tr>
+              <th style="width: 24%;">비용 항목</th>
+              <th style="width: 13%;">현행 (A안)</th>
+              <th style="width: 13%;">전환 후 (B안)</th>
+              <th style="width: 26%;">절감 기여도</th>
+              <th style="width: 12%;">상태</th>
+              <th style="width: 12%;">비고</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="cell-strong">SaaS 좌석 라이선스</td>
+              <td class="cell-mono">144.0</td>
+              <td class="cell-mono cell-highlight">0.0</td>
+              <td>
+                <div class="metric-bar">
+                  <div class="metric-bar-head"><span>100% 제거</span><span class="metric-bar-val">-144.0M</span></div>
+                  <div class="metric-track"><div class="metric-fill bar-teal" style="width: 100%;"></div></div>
+                </div>
+              </td>
+              <td><span class="pill-green">해지 확정</span></td>
+              <td>자체 앱 대체</td>
+            </tr>
+            <tr>
+              <td class="cell-strong">LLM API 추론 비용</td>
+              <td class="cell-mono">92.0</td>
+              <td class="cell-mono cell-highlight">68.0</td>
+              <td>
+                <div class="metric-bar">
+                  <div class="metric-bar-head"><span>토큰 최적화</span><span class="metric-bar-val">-24.0M</span></div>
+                  <div class="metric-track"><div class="metric-fill bar-sky" style="width: 62%;"></div></div>
+                </div>
+              </td>
+              <td><span class="pill-blue">최적화 중</span></td>
+              <td>캐싱 적용</td>
+            </tr>
+            <tr>
+              <td class="cell-strong">문서 스토리지 &amp; CDN</td>
+              <td class="cell-mono">38.0</td>
+              <td class="cell-mono cell-highlight">16.0</td>
+              <td>
+                <div class="metric-bar">
+                  <div class="metric-bar-head"><span>로컬 우선 저장</span><span class="metric-bar-val">-22.0M</span></div>
+                  <div class="metric-track"><div class="metric-fill bar-teal" style="width: 58%;"></div></div>
+                </div>
+              </td>
+              <td><span class="pill-green">검증 완료</span></td>
+              <td>증분 동기화</td>
+            </tr>
+            <tr>
+              <td class="cell-strong">보안 인증 및 배포 서버</td>
+              <td class="cell-mono">12.0</td>
+              <td class="cell-mono">18.0</td>
+              <td>
+                <div class="metric-bar">
+                  <div class="metric-bar-head"><span>신규 증액</span><span class="metric-bar-val">+6.0M</span></div>
+                  <div class="metric-track"><div class="metric-fill bar-amber" style="width: 24%;"></div></div>
+                </div>
+              </td>
+              <td><span class="pill-amber">신규 반영</span></td>
+              <td>코드 서명 포함</td>
+            </tr>
+            <tr style="background-color: var(--bg-page);">
+              <td class="cell-strong">합계 (TOTAL OPEX)</td>
+              <td class="cell-mono cell-strong">286.0</td>
+              <td class="cell-mono cell-highlight">102.0</td>
+              <td>
+                <div class="metric-bar">
+                  <div class="metric-bar-head"><strong>총 64.2% 절감</strong><span class="metric-bar-val">-184.0M</span></div>
+                  <div class="metric-track"><div class="metric-fill" style="width: 64.2%;"></div></div>
+                </div>
+              </td>
+              <td><span class="pill-green">승인 권장</span></td>
+              <td><strong>연간 기준</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="report-footer">
+      <span>CONFIDENTIAL &middot; INTERNAL STRATEGY BRIEFING</span>
+      <span>LOCAL REPORT ENGINE &middot; A4 PRINT OPTIMIZED</span>
+    </footer>
+
+  </main>
+
+</body>
+</html>

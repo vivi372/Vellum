@@ -24,6 +24,15 @@ pub enum AppError {
     #[error("잘못된 채팅 요청입니다: {0}")]
     ChatInvalidInput(String),
 
+    #[error("작업 폴더 외부 경로 접근이 차단되었습니다: {0}")]
+    ToolPathOutOfScope(String),
+
+    #[error("요청한 파일 또는 경로를 찾을 수 없습니다: {0}")]
+    ToolNotFound(String),
+
+    #[error("도구 실행 중 오류가 발생했습니다: {0}")]
+    ToolExecutionFailed(String),
+
     #[error("데이터베이스 초기화에 실패했습니다: {0}")]
     DbInitFailed(String),
 
@@ -45,6 +54,9 @@ impl AppError {
             AppError::ChatApiKeyMissing(_) => "CHAT_MODAL_API_KEY_MISSING",
             AppError::ChatStreamInterrupted(_) => "CHAT_TOAST_STREAM_INTERRUPTED",
             AppError::ChatInvalidInput(_) => "CHAT_TOAST_INVALID_INPUT",
+            AppError::ToolPathOutOfScope(_) => "TOOL_TOAST_PATH_OUT_OF_SCOPE",
+            AppError::ToolNotFound(_) => "TOOL_TOAST_FILE_NOT_FOUND",
+            AppError::ToolExecutionFailed(_) => "TOOL_TOAST_EXECUTION_FAILED",
             AppError::DbInitFailed(_) => "DB_MODAL_INIT_FAILED",
             AppError::DbQueryFailed(_) => "DB_MODAL_QUERY_FAILED",
             AppError::StoreReadFailed(_) => "SETTINGS_TOAST_STORE_READ_FAILED",

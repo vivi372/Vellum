@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPECIFICATION 27 — 로컬 문서 렌더링 및 하이브리드 추론 엔진 기술 명세서</title>
+
+  <!--
+    오프라인(Tauri iframe) 환경에서는 시스템 한글 폰트 스택으로 즉시 렌더링되며,
+    온라인 환경에서는 Pretendard(본문)와 Noto Serif KR(에디토리얼 제목/섹션)을 로드합니다.
+  -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS (Editorial Technical Specification & Manual System)
+       - 앞선 3종의 템플릿(report, research_brief, project_roadmap)과 동일한
+         에디토리얼 DNA(웜 오프화이트 지면, 0px 직각 그리드, 1px 실선, 명조+모노스페이스)
+         위에서 기술 아키텍처 다이어그램, 좌측 고정 목차(TOC), 파라미터 표에 최적화되었습니다.
+       ========================================================================== */
+    :root {
+      --bg-page: #f4f3ef;         /* 에디토리얼 웜 오프화이트 지면 */
+      --bg-card: #ffffff;
+      --bg-subtle: #eceae3;
+      --bg-dark: #0d0e11;         /* 코드 블록 & 다크 강조 블록 */
+
+      --text-main: #0a0a0a;
+      --text-secondary: #27272a;
+      --text-muted: #52525b;
+      --text-inverse: #f4f3ef;
+
+      /* Editorial Signature & Technical Status Palette */
+      --c-sand: #d8d1c2;
+      --c-burgundy: #580b2a;
+      --c-sky: #8ec5fc;
+      --c-black: #0a0a0a;
+      --c-coral: #ef3b39;
+      --c-teal: #0d9488;
+      --c-amber: #d97706;
+
+      /* Hairline Rules */
+      --rule-strong: #0a0a0a;
+      --rule-hairline: #d4d2ca;
+
+      /* Typography */
+      --font-sans: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      --font-serif: 'Noto Serif KR', 'Batang', Georgia, serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* ==========================================================================
+       2. RESET & BASE CANVAS
+       ========================================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.7;
+      letter-spacing: -0.015em;
+      padding: 28px 24px 72px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .spec-shell {
+      max-width: 1220px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+
+    /* 직각 마이크로 태그 & 파라미터/상태 배지 */
+    .tag-solid,
+    .badge-req,
+    .badge-opt,
+    .badge-dep,
+    .badge-ok,
+    .badge-warn,
+    .badge-err {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border-radius: 0px;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .tag-coral    { background-color: var(--c-coral);    color: #ffffff; }
+    .tag-burgundy { background-color: var(--c-burgundy); color: #ffffff; }
+    .tag-black    { background-color: var(--c-black);    color: #ffffff; }
+    .tag-sky      { background-color: var(--c-sky);      color: var(--c-black); }
+    .tag-sand     { background-color: var(--c-sand);     color: var(--c-black); }
+    .tag-teal     { background-color: var(--c-teal);     color: #ffffff; }
+
+    .badge-req    { background-color: var(--c-coral);    color: #ffffff; }
+    .badge-opt    { background-color: var(--c-sand);     color: var(--c-black); }
+    .badge-dep    { background-color: #e4e4e7;           color: var(--text-muted); text-decoration: line-through; }
+    .badge-ok     { background-color: var(--c-teal);     color: #ffffff; }
+    .badge-warn   { background-color: #f59e0b;           color: var(--c-black); }
+    .badge-err    { background-color: var(--c-burgundy); color: #ffffff; }
+
+    /* 인라인 코드 토큰 */
+    code.inline-code {
+      font-family: var(--font-mono);
+      font-size: 0.82em;
+      font-weight: 700;
+      background-color: var(--bg-subtle);
+      color: var(--c-burgundy);
+      padding: 2px 6px;
+      border: 1px solid var(--rule-hairline);
+    }
+
+    /* ==========================================================================
+       3. COMPONENT 1: 기술 명세서 헤더 (.spec-header)
+       - 문서 식별 코드, API/프로토콜 버전, 대형 명조 타이틀, 4열 환경 스펙 바
+       ========================================================================== */
+    .spec-header {
+      border-top: 3px solid var(--rule-strong);
+      border-left: 1px solid var(--rule-hairline);
+      border-right: 1px solid var(--rule-hairline);
+      border-bottom: 1.5px solid var(--rule-strong);
+      background-color: var(--bg-card);
+    }
+
+    .spec-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 24px;
+      background-color: var(--bg-page);
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+
+    .spec-id-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .spec-revision {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .spec-title-area {
+      padding: 26px 28px;
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 32px;
+      align-items: end;
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+
+    .spec-title {
+      font-family: var(--font-serif);
+      font-size: clamp(1.85rem, 3.4vw, 2.75rem);
+      font-weight: 900;
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+      color: var(--text-main);
+    }
+
+    .spec-abstract {
+      font-size: 0.93rem;
+      line-height: 1.65;
+      color: var(--text-secondary);
+      border-left: 3px solid var(--c-black);
+      padding-left: 16px;
+    }
+
+    .spec-env-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background-color: var(--bg-page);
+    }
+
+    .env-cell {
+      padding: 12px 24px;
+      border-right: 1px solid var(--rule-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .env-cell:last-child {
+      border-right: none;
+    }
+
+    .env-key {
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .env-val {
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    /* ==========================================================================
+       4. COMPONENT 2: 좌측 고정 목차(TOC) + 우측 기술 문서 2단 레이아웃 (.docs-layout)
+       - 좌측(.toc-sidebar): 스크롤 시 상단에 고정(sticky)되는 인덱스 목차 & 런타임 메타 박스
+       - 우측(.docs-content): 실제 명세 섹션들이 수직으로 정렬되는 메인 문서 영역
+       ========================================================================== */
+    .docs-layout {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 32px;
+      align-items: start;
+    }
+
+    .toc-sidebar {
+      position: sticky;
+      top: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .toc-box {
+      background-color: var(--bg-card);
+      border: 1px solid var(--rule-hairline);
+      border-top: 3px solid var(--rule-strong);
+      padding: 18px 20px;
+    }
+
+    .toc-header {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-main);
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--rule-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .toc-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .toc-list li {
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+
+    .toc-list li:last-child {
+      border-bottom: none;
+    }
+
+    .toc-link {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 10px 4px;
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 0.84rem;
+      font-weight: 600;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .toc-link:hover {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+    }
+
+    .toc-link.is-current {
+      color: var(--text-main);
+      font-weight: 800;
+    }
+
+    .toc-num {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: var(--c-coral);
+    }
+
+    .toc-sublist {
+      list-style: none;
+      padding-left: 24px;
+      padding-bottom: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .toc-sublink {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      text-decoration: none;
+    }
+
+    .toc-sublink:hover {
+      color: var(--text-main);
+      text-decoration: underline;
+    }
+
+    /* 좌측 하단 빌드/체크섬 요약 카드 */
+    .build-meta-box {
+      background-color: var(--bg-dark);
+      color: var(--text-inverse);
+      padding: 18px 20px;
+      border-top: 3px solid var(--c-sky);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .build-meta-title {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--c-sky);
+      text-transform: uppercase;
+    }
+
+    .build-meta-row {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: #d4d4d8;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      padding-bottom: 6px;
+    }
+
+    .build-meta-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    /* 우측 메인 기술 명세 컨텐츠 컬럼 */
+    .docs-content {
+      display: flex;
+      flex-direction: column;
+      gap: 36px;
+      min-width: 0; /* CSS Grid 내부 표 오버플로우 방지 */
+    }
+
+    .doc-section {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      scroll-margin-top: 24px;
+    }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      padding-top: 10px;
+      padding-bottom: 12px;
+      border-top: 2px solid var(--rule-strong);
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+
+    .section-kicker {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .section-title {
+      font-family: var(--font-serif);
+      font-size: 1.5rem;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.025em;
+      color: var(--text-main);
+    }
+
+    .section-desc {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      text-align: right;
+    }
+
+    .doc-prose {
+      font-size: 0.94rem;
+      line-height: 1.75;
+      color: var(--text-secondary);
+    }
+
+    /* ==========================================================================
+       5. COMPONENT 3: 순수 CSS Grid 아키텍처 블록 다이어그램 (.arch-diagram)
+       - 외부 이미지/SVG 없이 CSS Grid + 직각 보더 + 방향 화살표로 계층 구조를 시각화합니다.
+       ========================================================================== */
+    .arch-diagram {
+      background-color: var(--bg-card);
+      border: 1px solid var(--rule-hairline);
+      border-bottom: 2px solid var(--rule-strong);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      break-inside: avoid;
+    }
+
+    /* 신뢰 경계(Trust Boundary) 영역 컨테이너 */
+    .arch-zone {
+      border: 1.5px solid var(--rule-strong);
+      background-color: var(--bg-page);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .arch-zone.zone-external {
+      border-style: dashed;
+      background-color: #faf9f6;
+    }
+
+    .arch-zone-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+
+    .arch-zone-title {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-main);
+    }
+
+    .arch-zone-meta {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+
+    /* 계층 내부 모듈 그리드 */
+    .arch-nodes {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .arch-nodes.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .arch-node {
+      background-color: var(--bg-card);
+      border: 1px solid var(--rule-strong);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .arch-node.is-core {
+      background-color: var(--bg-dark);
+      color: var(--text-inverse);
+      border-top: 4px solid var(--c-coral);
+    }
+
+    .arch-node.is-gateway {
+      border-top: 4px solid var(--c-teal);
+    }
+
+    .node-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .node-port {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .arch-node.is-core .node-port {
+      color: var(--c-sky);
+    }
+
+    .node-name {
+      font-family: var(--font-serif);
+      font-size: 1.04rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .node-desc {
+      font-size: 0.82rem;
+      line-height: 1.52;
+      color: var(--text-secondary);
+    }
+
+    .arch-node.is-core .node-desc {
+      color: #d4d4d8;
+    }
+
+    .node-io {
+      padding-top: 8px;
+      border-top: 1px solid var(--rule-hairline);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+
+    .arch-node.is-core .node-io {
+      border-top-color: rgba(255, 255, 255, 0.16);
+      color: #a1a1aa;
+    }
+
+    /* 계층 간 데이터 흐름 커넥터 바 */
+    .arch-connector {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+      padding: 2px 0;
+    }
+
+    .connector-line {
+      height: 1px;
+      background-color: var(--rule-strong);
+    }
+
+    .connector-badge {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 4px 12px;
+      background-color: var(--c-sand);
+      color: var(--c-black);
+      border: 1px solid var(--rule-strong);
+      white-space: nowrap;
+    }
+
+    /* ==========================================================================
+       6. COMPONENT 4: 주의사항 및 기술 경고 콜아웃 (.spec-callout)
+       - 위험/보안(.is-danger), 주의(.is-warning), 참고(.is-info) 3가지 변형 제공
+       ========================================================================== */
+    .callout-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .spec-callout {
+      background-color: var(--bg-card);
+      border: 1px solid var(--rule-hairline);
+      border-left: 5px solid var(--c-black);
+      padding: 18px 22px;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 16px;
+      align-items: start;
+      break-inside: avoid;
+    }
+
+    .spec-callout.is-danger {
+      border-left-color: var(--c-coral);
+      background-color: #fdf8f8;
+    }
+
+    .spec-callout.is-warning {
+      border-left-color: var(--c-amber);
+      background-color: #fcfaf4;
+    }
+
+    .spec-callout.is-info {
+      border-left-color: var(--c-teal);
+    }
+
+    .callout-title {
+      font-family: var(--font-serif);
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 4px;
+    }
+
+    .callout-text {
+      font-size: 0.88rem;
+      line-height: 1.62;
+      color: var(--text-secondary);
+    }
+
+    /* ==========================================================================
+       7. COMPONENT 5: 파라미터 / 상태 배지 명세 표 (.spec-table) & 코드 패널
+       ========================================================================== */
+    .table-wrap {
+      background-color: var(--bg-card);
+      border-left: 1px solid var(--rule-hairline);
+      border-right: 1px solid var(--rule-hairline);
+      border-bottom: 2px solid var(--rule-strong);
+      overflow-x: auto;
+      break-inside: avoid;
+    }
+
+    .spec-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+      text-align: left;
+    }
+
+    .spec-table thead th {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 12px 15px;
+      border-top: 1.5px solid var(--rule-strong);
+      border-bottom: 1.5px solid var(--rule-strong);
+      white-space: nowrap;
+    }
+
+    .spec-table tbody td {
+      padding: 13px 15px;
+      border-bottom: 1px solid var(--rule-hairline);
+      color: var(--text-secondary);
+      vertical-align: top;
+      line-height: 1.55;
+    }
+
+    .spec-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .spec-table tbody tr:hover {
+      background-color: #faf9f5;
+    }
+
+    .param-key {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: var(--text-main);
+      white-space: nowrap;
+    }
+
+    .param-type {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--c-burgundy);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .param-default {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    /* 코드/설정 스키마 블록 (.code-panel) */
+    .code-panel {
+      background-color: var(--bg-dark);
+      color: #e4e4e7;
+      border-top: 3px solid var(--c-burgundy);
+      break-inside: avoid;
+    }
+
+    .code-panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--c-sky);
+      text-transform: uppercase;
+    }
+
+    .code-panel pre {
+      padding: 18px 20px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      line-height: 1.65;
+      color: #f4f4f5;
+    }
+
+    .code-comment { color: #71717a; }
+    .code-key     { color: #93c5fd; }
+    .code-str     { color: #86efac; }
+    .code-num     { color: #fca5a5; }
+
+    /* Footer */
+    .spec-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-top: 14px;
+      border-top: 2px solid var(--rule-strong);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       8. RESPONSIVE BREAKPOINTS
+       ========================================================================== */
+    @media (max-width: 980px) {
+      .spec-title-area {
+        grid-template-columns: 1fr;
+      }
+      .spec-env-strip {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .env-cell:nth-child(2) {
+        border-right: none;
+      }
+      .env-cell:nth-child(1),
+      .env-cell:nth-child(2) {
+        border-bottom: 1px solid var(--rule-hairline);
+      }
+      .docs-layout {
+        grid-template-columns: 1fr;
+      }
+      .toc-sidebar {
+        position: static;
+      }
+      .arch-nodes,
+      .arch-nodes.cols-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      body { padding: 16px 12px 44px; }
+      .spec-env-strip {
+        grid-template-columns: 1fr;
+      }
+      .env-cell {
+        border-right: none;
+        border-bottom: 1px solid var(--rule-hairline);
+      }
+      .env-cell:last-child {
+        border-bottom: none;
+      }
+      .spec-callout {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+      .section-head {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+      }
+      .section-desc {
+        text-align: left;
+      }
+    }
+
+    /* ==========================================================================
+       9. PRINT & PDF EXPORT (@media print)
+       ========================================================================== */
+    @media print {
+      @page {
+        size: A4;
+        margin: 12mm 10mm;
+      }
+
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      body {
+        background-color: #ffffff;
+        padding: 0;
+        font-size: 9.2pt;
+      }
+
+      .spec-shell {
+        max-width: 100%;
+        gap: 20px;
+      }
+
+      /* 인쇄 시에는 좌측 고정 TOC를 상단 인덱스 박스로 전환해 본문 폭을 확보합니다 */
+      .docs-layout {
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+
+      .toc-sidebar {
+        position: static;
+        display: grid;
+        grid-template-columns: 1.4fr 1fr;
+        gap: 14px;
+      }
+
+      .spec-header,
+      .arch-diagram,
+      .arch-zone,
+      .spec-callout,
+      .table-wrap,
+      .code-panel {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .section-head {
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <main class="spec-shell">
+
+    <!-- ========================================================================
+         [컴포넌트 1: .spec-header]
+         사용 용도: 기술 명세서·시스템 매뉴얼 최상단 헤더.
+         문서 코드, API/프로토콜 버전, 대형 명조 제목, 요약 및 4열 런타임 환경 스펙을 정의합니다.
+         ======================================================================== -->
+    <header class="spec-header">
+      <div class="spec-topbar">
+        <div class="spec-id-group">
+          <span class="tag-solid tag-black">TECH SPEC 27</span>
+          <span>SYSTEM ARCHITECTURE &amp; IPC MANUAL</span>
+        </div>
+        <div class="spec-revision">PROTOCOL REV 2.4.0 &middot; LAST VERIFIED: 2026.12.10</div>
+      </div>
+
+      <div class="spec-title-area">
+        <h1 class="spec-title">
+          로컬 우선(Local-First) 문서 렌더링 엔진 및 하이브리드 추론 파이프라인 기술 명세서
+        </h1>
+        <p class="spec-abstract">
+          본 문서는 Tauri 데스크톱 쉘 내부의 샌드박스 <code class="inline-code">&lt;iframe&gt;</code> 뷰포트 렌더링 규격, Rust 코어 IPC 인터페이스, 그리고 외부 LLM 호출 전 온디바이스 PII 마스킹 계층의 입출력 스키마를 정의합니다.
+        </p>
+      </div>
+
+      <div class="spec-env-strip">
+        <div class="env-cell">
+          <span class="env-key">CORE RUNTIME</span>
+          <span class="env-val">Tauri v2.1 (Rust 1.83)</span>
+        </div>
+        <div class="env-cell">
+          <span class="env-key">IPC PROTOCOL</span>
+          <span class="env-val">JSON-RPC 2.0 / Custom URI</span>
+        </div>
+        <div class="env-cell">
+          <span class="env-key">LOCAL STORAGE</span>
+          <span class="env-val">SQLite 3.47 + HNSW Index</span>
+        </div>
+        <div class="env-cell">
+          <span class="env-key">SECURITY TIER</span>
+          <span class="env-val">Zero-Trust Local Sandboxing</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ========================================================================
+         [컴포넌트 2: .docs-layout + .toc-sidebar]
+         사용 용도: 좌측 목차(TOC) 고정 레이아웃 + 우측 기술 문서 본문.
+         긴 명세서에서 엔지니어가 현재 위치를 잃지 않고 각 섹션으로 즉시 점프할 수 있게 합니다.
+         ======================================================================== -->
+    <div class="docs-layout">
+
+      <!-- 좌측 Sticky 목차 사이드바 -->
+      <aside class="toc-sidebar" aria-label="문서 목차">
+        <nav class="toc-box">
+          <div class="toc-header">
+            <span>CONTENTS INDEX</span>
+            <span class="tag-solid tag-sand">4 SECTIONS</span>
+          </div>
+          <ul class="toc-list">
+            <li>
+              <a class="toc-link is-current" href="#sec-architecture">
+                <span class="toc-num">01</span>
+                <span>시스템 아키텍처 구조</span>
+              </a>
+              <ul class="toc-sublist">
+                <li><a class="toc-sublink" href="#sec-architecture">↳ 3-Tier Trust Boundary</a></li>
+              </ul>
+            </li>
+            <li>
+              <a class="toc-link" href="#sec-constraints">
+                <span class="toc-num">02</span>
+                <span>운영 주의사항 및 제약</span>
+              </a>
+            </li>
+            <li>
+              <a class="toc-link" href="#sec-parameters">
+                <span class="toc-num">03</span>
+                <span>설정 파라미터 &amp; 스키마</span>
+              </a>
+              <ul class="toc-sublist">
+                <li><a class="toc-sublink" href="#sec-parameters">↳ engine.config.toml</a></li>
+              </ul>
+            </li>
+            <li>
+              <a class="toc-link" href="#sec-status-codes">
+                <span class="toc-num">04</span>
+                <span>IPC 상태 및 오류 코드</span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+
+        <div class="build-meta-box">
+          <span class="build-meta-title">BUILD &amp; COMPLIANCE SPEC</span>
+          <div class="build-meta-row">
+            <span>MIN RAM</span>
+            <strong>8.0 GB (4.0 GB CAP)</strong>
+          </div>
+          <div class="build-meta-row">
+            <span>OFFLINE MODE</span>
+            <strong>100% SUPPORTED</strong>
+          </div>
+          <div class="build-meta-row">
+            <span>PRINT ENGINE</span>
+            <strong>CHROMIUM / WEBKIT A4</strong>
+          </div>
+          <div class="build-meta-row">
+            <span>SCHEMA HASH</span>
+            <strong>SHA256:9F4C...E21B</strong>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 우측 메인 명세 컨텐츠 -->
+      <div class="docs-content">
+
+        <!-- ====================================================================
+             [컴포넌트 3: .arch-diagram]
+             사용 용도: 순수 CSS Grid 아키텍처 블록 다이어그램.
+             외부 이미지 없이 신뢰 경계(.arch-zone), 모듈 카드(.arch-node),
+             계층 간 프로토콜 커넥터(.arch-connector)를 시각적으로 구조화합니다.
+             ==================================================================== -->
+        <section id="sec-architecture" class="doc-section" aria-label="시스템 아키텍처 다이어그램">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">SECTION 01 &middot; SYSTEM TOPOLOGY</span>
+              <h2 class="section-title">계층형 로컬 우선 아키텍처 블록 다이어그램</h2>
+            </div>
+            <p class="section-desc">BOUNDARY: LOCAL HOST VS EXTERNAL CLOUD</p>
+          </div>
+
+          <p class="doc-prose">
+            전체 시스템은 사용자 단말 내부의 <strong>로컬 신뢰 경계(Local Host Boundary)</strong>와 외부 네트워크 구간의 <strong>클라우드 추론 경계(External Gateway)</strong>로 엄격히 분리됩니다. 모든 원본 마크다운 파싱과 HTML/PDF 변환은 로컬 Rust 코어에서 완결됩니다.
+          </p>
+
+          <div class="arch-diagram" role="figure" aria-label="3계층 시스템 아키텍처 다이어그램">
+            <!-- Zone 1: Client Presentation & Core -->
+            <div class="arch-zone">
+              <div class="arch-zone-head">
+                <span class="arch-zone-title">TIER 01 &middot; LOCAL DESKTOP RUNTIME (USER DEVICE)</span>
+                <span class="tag-solid tag-teal">TRUSTED &middot; ZERO EXTERNAL LEAKAGE</span>
+              </div>
+
+              <div class="arch-nodes">
+                <div class="arch-node">
+                  <div class="node-top">
+                    <span class="tag-solid tag-sand">UI VIEWPORT</span>
+                    <span class="node-port">SANDBOX IFRAME</span>
+                  </div>
+                  <h3 class="node-name">에디토리얼 뷰어 &amp; 인쇄 쉘</h3>
+                  <p class="node-desc">단일 HTML/CSS 템플릿을 격리된 웹뷰에 렌더링하고 <code class="inline-code">@media print</code> 기반 A4 PDF 출력을 수행합니다.</p>
+                  <div class="node-io">IN: HTML5 Stream &rarr; OUT: DOM / PDF</div>
+                </div>
+
+                <div class="arch-node is-core">
+                  <div class="node-top">
+                    <span class="tag-solid tag-coral">RUST CORE</span>
+                    <span class="node-port">TAURI IPC</span>
+                  </div>
+                  <h3 class="node-name">오케스트레이터 &amp; 문서 빌더</h3>
+                  <p class="node-desc">마크다운 AST 파싱, 스키마 무결성 검증, 로컬 스레드 풀 스케줄링을 총괄하는 코어 데몬입니다.</p>
+                  <div class="node-io">THREADS: MAX 2 &middot; LATENCY: &lt;24ms</div>
+                </div>
+
+                <div class="arch-node">
+                  <div class="node-top">
+                    <span class="tag-solid tag-black">LOCAL STORE</span>
+                    <span class="node-port">WAL MODE</span>
+                  </div>
+                  <h3 class="node-name">SQLite &amp; 증분 벡터 인덱스</h3>
+                  <p class="node-desc">문서 메타데이터와 임베딩 청크를 단말 디스크에 암호화(SQLCipher)하여 저장하고 오프라인 검색을 지원합니다.</p>
+                  <div class="node-io">IO: AES-256-GCM &middot; IDLE SYNC</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Connector 1 -> 2 -->
+            <div class="arch-connector">
+              <span class="connector-line"></span>
+              <span class="connector-badge">↓ &uarr; IN-MEMORY IPC &middot; ZERO-COPY BUFFER</span>
+              <span class="connector-line"></span>
+            </div>
+
+            <!-- Zone 2: On-Device Security & Routing Layer -->
+            <div class="arch-zone">
+              <div class="arch-zone-head">
+                <span class="arch-zone-title">TIER 02 &middot; ON-DEVICE SECURITY &amp; ROUTING MIDDLEWARE</span>
+                <span class="arch-zone-meta">LOCAL NPU / CPU EXECUTION</span>
+              </div>
+
+              <div class="arch-nodes cols-2">
+                <div class="arch-node is-gateway">
+                  <div class="node-top">
+                    <span class="tag-solid tag-burgundy">PII SANITIZER</span>
+                    <span class="node-port">PRE-FLIGHT FILTER</span>
+                  </div>
+                  <h3 class="node-name">온디바이스 민감정보 비식별화 엔진</h3>
+                  <p class="node-desc">정규식 룰셋과 3B 경량 NER 모델을 결합해 주민번호·계좌·사내 프로젝트 코드를 가명 토큰(<code class="inline-code">[MASK_ID]</code>)으로 치환합니다.</p>
+                  <div class="node-io">RECALL: 99.4% &middot; BLOCK ON FAIL</div>
+                </div>
+
+                <div class="arch-node is-gateway">
+                  <div class="node-top">
+                    <span class="tag-solid tag-sky">TASK ROUTER</span>
+                    <span class="node-port">COMPLEXITY GATE</span>
+                  </div>
+                  <h3 class="node-name">하이브리드 추론 경로 라우터</h3>
+                  <p class="node-desc">단순 요약·포맷 변환(72%)은 로컬 SLM으로 즉시 처리하고, 고난도 복합 추론(28%)만 외부 게이트웨이로 라우팅합니다.</p>
+                  <div class="node-io">LOCAL: 72% &middot; REMOTE: 28%</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Connector 2 -> 3 -->
+            <div class="arch-connector">
+              <span class="connector-line"></span>
+              <span class="connector-badge">↓ &uarr; TLS 1.3 (mTLS) &middot; ANONYMIZED PAYLOAD ONLY</span>
+              <span class="connector-line"></span>
+            </div>
+
+            <!-- Zone 3: External Gateway -->
+            <div class="arch-zone zone-external">
+              <div class="arch-zone-head">
+                <span class="arch-zone-title">TIER 03 &middot; ENTERPRISE LLM GATEWAY (EXTERNAL BOUNDARY)</span>
+                <span class="tag-solid tag-coral">SANITIZED CONTEXT ONLY</span>
+              </div>
+
+              <div class="arch-nodes cols-2">
+                <div class="arch-node">
+                  <div class="node-top">
+                    <span class="tag-solid tag-black">API PROXY</span>
+                    <span class="node-port">HTTPS :443</span>
+                  </div>
+                  <h3 class="node-name">사내 LLM 프록시 &amp; 감사 로거</h3>
+                  <p class="node-desc">부서별 토큰 쿼터 제어, 프롬프트 인젝션 방어, 및 Zero-Retention 정책이 적용된 엔터프라이즈 엔드포인트입니다.</p>
+                  <div class="node-io">TIMEOUT: 15,000ms &middot; RETRY: 2</div>
+                </div>
+
+                <div class="arch-node">
+                  <div class="node-top">
+                    <span class="tag-solid tag-sand">MODEL POOL</span>
+                    <span class="node-port">STRUCTURED OUTPUT</span>
+                  </div>
+                  <h3 class="node-name">프론티어 추론 모델 클러스터</h3>
+                  <p class="node-desc">비식별화된 컨텍스트를 입력받아 지정된 HTML 컴포넌트 스키마에 맞춘 구조화 브리핑 블록을 반환합니다.</p>
+                  <div class="node-io">FORMAT: STRICT JSON / HTML</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ====================================================================
+             [컴포넌트 4: .spec-callout]
+             사용 용도: 주의사항 및 구현 제약 콜아웃.
+             위험(.is-danger), 주의(.is-warning), 권장(.is-info) 배지와 좌측 보더로 강조합니다.
+             ==================================================================== -->
+        <section id="sec-constraints" class="doc-section" aria-label="주의사항 및 운영 제약">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">SECTION 02 &middot; OPERATIONAL CONSTRAINTS</span>
+              <h2 class="section-title">구현 시 필수 주의사항 및 보안 제약 조건</h2>
+            </div>
+            <p class="section-desc">COMPLIANCE: MANDATORY ENFORCEMENT</p>
+          </div>
+
+          <div class="callout-stack">
+            <div class="spec-callout is-danger">
+              <span class="badge-req">CRITICAL / SECURITY</span>
+              <div>
+                <h3 class="callout-title">미검증 원문 페이로드의 외부 API 직접 전송 절대 금지</h3>
+                <p class="callout-text">
+                  모든 외부 LLM 요청은 반드시 <code class="inline-code">PiiSanitizer::verify_clean()</code> 서명 토큰을 포함해야 합니다. 서명이 누락되거나 신뢰도 점수가 임계치(0.95) 미만인 경우 게이트웨이는 즉시 <code class="inline-code">ERR_PII_UNVERIFIED</code>를 반환하고 네트워크 소켓을 차단합니다.
+                </p>
+              </div>
+            </div>
+
+            <div class="spec-callout is-warning">
+              <span class="badge-warn">WARNING / MEMORY</span>
+              <div>
+                <h3 class="callout-title">저사양 단말(RAM 8GB) 환경의 동시 인덱싱 스레드 상한 준수</h3>
+                <p class="callout-text">
+                  대용량 PDF 일괄 등록 시 로컬 HNSW 벡터 인덱서와 SLM 추론기가 동시에 기동되면 메모리 스파이크가 발생할 수 있습니다. <code class="inline-code">max_worker_threads</code> 값을 <strong>2 이하</strong>로 유지하고, 배터리 모드에서는 유휴 시간(Idle &gt; 30s)에만 색인을 실행하십시오.
+                </p>
+              </div>
+            </div>
+
+            <div class="spec-callout is-info">
+              <span class="badge-ok">NOTE / SANDBOX</span>
+              <div>
+                <h3 class="callout-title">미리보기 &lt;iframe&gt; 내부 인라인 스크립트 및 외부 리소스 격리</h3>
+                <p class="callout-text">
+                  생성된 HTML 문서는 <code class="inline-code">sandbox="allow-same-origin"</code> 속성으로 렌더링되므로, 문서 내부에 외부 JS 번들이나 원격 트래킹 픽셀을 삽입하면 자동 차단됩니다. 모든 스타일과 시각 요소는 단일 <code class="inline-code">&lt;style&gt;</code> 블록 내 순수 CSS로 완결해야 합니다.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ====================================================================
+             [컴포넌트 5: .spec-table + .code-panel]
+             사용 용도: 파라미터/상태 배지 표 및 설정 파일 스키마 블록.
+             ==================================================================== -->
+        <section id="sec-parameters" class="doc-section" aria-label="설정 파라미터 및 스키마 명세">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">SECTION 03 &middot; CONFIGURATION SCHEMA</span>
+              <h2 class="section-title">코어 엔진 런타임 파라미터 명세 표</h2>
+            </div>
+            <p class="section-desc">FILE: $APP_DATA/config/engine.config.toml</p>
+          </div>
+
+          <div class="table-wrap">
+            <table class="spec-table">
+              <thead>
+                <tr>
+                  <th style="width: 24%;">파라미터 키 (Key)</th>
+                  <th style="width: 12%;">데이터 타입</th>
+                  <th style="width: 14%;">기본값</th>
+                  <th style="width: 13%;">상태</th>
+                  <th style="width: 37%;">동작 설명 및 허용 범위</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="param-key">routing.mode</td>
+                  <td class="param-type">enum&lt;str&gt;</td>
+                  <td class="param-default">"hybrid"</td>
+                  <td><span class="badge-req">REQUIRED</span></td>
+                  <td>추론 경로 결정 모드 (<code class="inline-code">"local_only"</code>, <code class="inline-code">"hybrid"</code>, <code class="inline-code">"cloud_strict"</code> 중 택일).</td>
+                </tr>
+                <tr>
+                  <td class="param-key">security.pii_threshold</td>
+                  <td class="param-type">float64</td>
+                  <td class="param-default">0.95</td>
+                  <td><span class="badge-req">REQUIRED</span></td>
+                  <td>민감정보 탐지 신뢰도 하한선 (<code class="inline-code">0.80 ~ 1.00</code>). 미만 시 자동 마스킹 후 전송 보류.</td>
+                </tr>
+                <tr>
+                  <td class="param-key">indexer.max_threads</td>
+                  <td class="param-type">uint8</td>
+                  <td class="param-default">2</td>
+                  <td><span class="badge-opt">OPTIONAL</span></td>
+                  <td>백그라운드 로컬 문서 파싱 워커 스레드 수 (허용 범위: <code class="inline-code">1 ~ 4</code>).</td>
+                </tr>
+                <tr>
+                  <td class="param-key">viewer.print_margin_mm</td>
+                  <td class="param-type">uint16</td>
+                  <td class="param-default">12</td>
+                  <td><span class="badge-opt">OPTIONAL</span></td>
+                  <td>A4 PDF 내보내기 시 상하 여백(mm). CSS <code class="inline-code">@page</code> 규칙과 동기화됨.</td>
+                </tr>
+                <tr>
+                  <td class="param-key">legacy.electron_bridge</td>
+                  <td class="param-type">bool</td>
+                  <td class="param-default">false</td>
+                  <td><span class="badge-dep">DEPRECATED</span></td>
+                  <td>v2.0부터 Tauri 네이티브 IPC로 대체되어 비활성화됨 (v2.5에서 완전 제거 예정).</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- 설정 파일 예시 블록 -->
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span>EXAMPLE CONFIGURATION &middot; engine.config.toml</span>
+              <span>UTF-8 &middot; TOML v1.0</span>
+            </div>
+            <pre><code><span class="code-comment"># 로컬 우선 하이브리드 문서 엔진 표준 설정 예시</span>
+[routing]
+<span class="code-key">mode</span> = <span class="code-str">"hybrid"</span>
+<span class="code-key">local_slm_model</span> = <span class="code-str">"qwen2.5-3b-instruct-q4_k_m"</span>
+<span class="code-key">gateway_endpoint</span> = <span class="code-str">"https://llm-gw.internal.corp/v1/synthesize"</span>
+
+[security]
+<span class="code-key">pii_threshold</span> = <span class="code-num">0.95</span>
+<span class="code-key">block_unverified_egress</span> = <span class="code-num">true</span>
+
+[indexer]
+<span class="code-key">max_threads</span> = <span class="code-num">2</span>
+<span class="code-key">idle_only_on_battery</span> = <span class="code-num">true</span></code></pre>
+          </div>
+        </section>
+
+        <!-- ====================================================================
+             [컴포넌트 6: 상태 및 오류 코드 매트릭스 (.spec-table)]
+             사용 용도: 시스템 상태 코드, 심각도 배지, 자동 복구(Fallback) 정책 표.
+             ==================================================================== -->
+        <section id="sec-status-codes" class="doc-section" aria-label="상태 및 오류 코드 매트릭스">
+          <div class="section-head">
+            <div>
+              <span class="section-kicker">SECTION 04 &middot; DIAGNOSTICS &amp; ERROR CODES</span>
+              <h2 class="section-title">IPC 상태 코드 및 예외 복구 매트릭스</h2>
+            </div>
+            <p class="section-desc">HANDLING: AUTOMATIC FALLBACK ENABLED</p>
+          </div>
+
+          <div class="table-wrap">
+            <table class="spec-table">
+              <thead>
+                <tr>
+                  <th style="width: 24%;">상태 / 오류 코드</th>
+                  <th style="width: 12%;">HTTP 매핑</th>
+                  <th style="width: 14%;">심각도</th>
+                  <th style="width: 50%;">발생 원인 및 자동 복구(Fallback) 동작</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="param-key">OK_LOCAL_RENDERED</td>
+                  <td class="param-default">200</td>
+                  <td><span class="badge-ok">NORMAL</span></td>
+                  <td>로컬 런타임 내에서 마크다운 변환 및 HTML 뷰포트 바인딩이 정상 완료됨.</td>
+                </tr>
+                <tr>
+                  <td class="param-key">WARN_FALLBACK_LOCAL</td>
+                  <td class="param-default">206</td>
+                  <td><span class="badge-warn">DEGRADED</span></td>
+                  <td>오프라인 상태 또는 사내 게이트웨이 지연(&gt;15s)으로 로컬 SLM 요약 모드로 자동 전환됨.</td>
+                </tr>
+                <tr>
+                  <td class="param-key">ERR_PII_UNVERIFIED</td>
+                  <td class="param-default">422</td>
+                  <td><span class="badge-err">BLOCKED</span></td>
+                  <td>비식별화 필터가 마스킹되지 않은 민감정보를 감지해 외부 API 호출을 즉시 차단함.</td>
+                </tr>
+                <tr>
+                  <td class="param-key">ERR_SCHEMA_MISMATCH</td>
+                  <td class="param-default">400</td>
+                  <td><span class="badge-err">REJECTED</span></td>
+                  <td>생성된 HTML 출력물이 표준 레퍼런스 템플릿 DOM 규격을 벗어나 재시도 큐로 반환됨.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <footer class="spec-footer">
+      <span>TECHNICAL SPECIFICATION &middot; PLATFORM ARCHITECTURE GROUP</span>
+      <span>LOCAL-FIRST ENGINE v2.4 &middot; A4 PRINT READY</span>
+    </footer>
+
+  </main>
+
+</body>
+</html>

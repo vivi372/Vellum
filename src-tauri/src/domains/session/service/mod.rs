@@ -1,12 +1,18 @@
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use tauri::AppHandle;
 
+use crate::clients::fs as fs_client;
 use crate::domains::session::helper::{normalize_session_title, normalize_workspace_path};
-use crate::domains::session::model::Session;
+use crate::domains::session::model::{Session, WorkspaceTreeNode};
 use crate::domains::session::repository;
+use crate::domains::tool::helper::{
+    is_ignored_dir_name, is_previewable_doc_ext, resolve_path_within_root,
+};
 use crate::shared::db::DbPool;
 use crate::shared::error::AppError;
+use crate::shared::state::AppState;
 use crate::shared::store;
 use crate::shared::utils::{new_id, now_millis};
 
@@ -188,5 +194,397 @@ pub fn delete_session(db: &DbPool, session_id: &str) -> Result<(), AppError> {
         ),
     }
 
+    result
+}
+
+/// DB 트랜잭션 내에서 세션을 삭제하고, `AppState`의 작업 폴더 캐시도 함께 정리합니다.
+#[tracing::instrument(skip(state), fields(session_id = %session_id))]
+pub async fn delete_session_with_state(state: &AppState, session_id: &str) -> Result<(), AppError> {
+    let started = Instant::now();
+    let db = state.db.clone();
+    let sid = session_id.to_string();
+    let span = tracing::Span::current();
+
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = span.enter();
+        delete_session(&db, &sid)
+    })
+    .await
+    .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?;
+
+    if result.is_ok() {
+        let trimmed = session_id.trim();
+        let mut active = state.active_workspaces.lock().await;
+        active.remove(trimmed);
+        drop(active);
+
+        let mut last_id = state.last_active_session_id.lock().await;
+        if last_id.as_deref() == Some(trimmed) {
+            *last_id = None;
+        }
+    }
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(()) => tracing::info!(
+            target: "vellum::service",
+            session_id = %session_id,
+            elapsed_ms = elapsed_ms,
+            "세션 삭제 및 캐시 정리 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::service",
+            session_id = %session_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "세션 삭제 및 캐시 정리 실패: {err}"
+        ),
+    }
+    result
+}
+
+/// DB 트랜잭션 내에서 세션의 `workspace_path`를 즉시 갱신합니다.
+#[tracing::instrument(skip(db), fields(session_id = %session_id, path = %path))]
+pub fn set_session_workspace_sync(
+    db: &DbPool,
+    session_id: &str,
+    path: &str,
+) -> Result<String, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %session_id,
+        path = %path,
+        "set_session_workspace_sync 시작"
+    );
+
+    let trimmed_id = session_id.trim();
+    let trimmed_path = path.trim();
+
+    let result = (|| -> Result<String, AppError> {
+        if trimmed_id.is_empty() {
+            return Err(AppError::SessionNotFound("빈 세션 ID".to_string()));
+        }
+        let dir_path = Path::new(trimmed_path);
+        if trimmed_path.is_empty() || !dir_path.is_dir() {
+            return Err(AppError::ToolNotFound(format!(
+                "유효한 디렉토리가 아닙니다: {trimmed_path}"
+            )));
+        }
+
+        let canonical = dir_path
+            .canonicalize()
+            .map_err(|e| AppError::ToolExecutionFailed(format!("작업 폴더 경로 정규화 실패: {e}")))?;
+        let resolved_str = canonical.to_string_lossy().to_string();
+
+        let mut conn = db.lock_conn()?;
+        let tx = conn.transaction()?;
+        let affected =
+            repository::update_session_workspace(&tx, trimmed_id, &resolved_str, now_millis())?;
+        if affected == 0 {
+            return Err(AppError::SessionNotFound(trimmed_id.to_string()));
+        }
+        tx.commit()?;
+        Ok(resolved_str)
+    })();
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(ws) => tracing::info!(
+            target: "vellum::service",
+            session_id = %trimmed_id,
+            workspace_path = %ws,
+            elapsed_ms = elapsed_ms,
+            "세션 작업 폴더 DB 갱신 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::service",
+            session_id = %trimmed_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "세션 작업 폴더 DB 갱신 실패: {err}"
+        ),
+    }
+    result
+}
+
+/// 세션 작업 폴더를 DB와 메모리 활성 Path Guard 루트에 무지연 전환합니다.
+#[tracing::instrument(skip(state), fields(session_id = %session_id, path = %path))]
+pub async fn set_session_workspace(
+    state: &AppState,
+    session_id: &str,
+    path: &str,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let db = state.db.clone();
+    let sid = session_id.to_string();
+    let p = path.to_string();
+    let span = tracing::Span::current();
+
+    let resolved_str = match tokio::task::spawn_blocking(move || {
+        let _guard = span.enter();
+        set_session_workspace_sync(&db, &sid, &p)
+    })
+    .await
+    {
+        Ok(Ok(ws)) => ws,
+        Ok(Err(err)) => {
+            tracing::error!(
+                target: "vellum::service",
+                session_id = %session_id,
+                error_code = %err.code(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "set_session_workspace 실패: {err}"
+            );
+            return Err(err);
+        }
+        Err(join_err) => {
+            let err = AppError::InternalFailed(format!("작업 스레드 오류: {join_err}"));
+            tracing::error!(
+                target: "vellum::service",
+                session_id = %session_id,
+                error_code = %err.code(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "set_session_workspace 스레드 오류: {err}"
+            );
+            return Err(err);
+        }
+    };
+
+    let trimmed = session_id.trim().to_string();
+    {
+        let mut active = state.active_workspaces.lock().await;
+        active.insert(trimmed.clone(), resolved_str.clone());
+    }
+    {
+        let mut last_id = state.last_active_session_id.lock().await;
+        *last_id = Some(trimmed);
+    }
+
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %session_id,
+        workspace_path = %resolved_str,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "set_session_workspace 완료"
+    );
+    Ok(())
+}
+
+/// 세션의 활성 작업 폴더 루트를 조회합니다 (메모리 캐시 → DB `workspace_path` → `default_workspace_path` 폴백).
+#[tracing::instrument(skip(app, state), fields(session_id = %session_id))]
+pub async fn resolve_session_workspace_root(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: &str,
+) -> Result<Option<PathBuf>, AppError> {
+    let started = Instant::now();
+    let trimmed_id = session_id.trim().to_string();
+    if trimmed_id.is_empty() {
+        return Err(AppError::SessionNotFound("빈 세션 ID".to_string()));
+    }
+
+    {
+        let active = state.active_workspaces.lock().await;
+        if let Some(cached) = active.get(&trimmed_id) {
+            let mut last_id = state.last_active_session_id.lock().await;
+            *last_id = Some(trimmed_id.clone());
+            tracing::info!(
+                target: "vellum::service",
+                session_id = %trimmed_id,
+                source = "memory_cache",
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "세션 작업 폴더 루트 해석 완료"
+            );
+            return Ok(Some(PathBuf::from(cached)));
+        }
+    }
+
+    let db = state.db.clone();
+    let sid_clone = trimmed_id.clone();
+    let span = tracing::Span::current();
+    let db_ws = tokio::task::spawn_blocking(move || -> Result<Option<String>, AppError> {
+        let _guard = span.enter();
+        let conn = db.lock_conn()?;
+        let found = repository::get_session_workspace(&conn, &sid_clone)?
+            .ok_or_else(|| AppError::SessionNotFound(sid_clone.clone()))?;
+        Ok(found.and_then(|s| normalize_workspace_path(Some(s))))
+    })
+    .await
+    .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))??;
+
+    let resolved = match db_ws {
+        Some(ws) => Some(ws),
+        None => store::get_default_workspace_path(app)?,
+    };
+
+    if let Some(ref ws_str) = resolved {
+        let mut active = state.active_workspaces.lock().await;
+        active.insert(trimmed_id.clone(), ws_str.clone());
+    }
+    {
+        let mut last_id = state.last_active_session_id.lock().await;
+        *last_id = Some(trimmed_id.clone());
+    }
+
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %trimmed_id,
+        has_workspace = resolved.is_some(),
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "세션 작업 폴더 루트 해석 완료"
+    );
+    Ok(resolved.map(PathBuf::from))
+}
+
+/// 프리뷰 파일 직접 읽기 시 결정적 워크스페이스 루트를 해석합니다 (`session_id` → 최근 활성 세션 → `default_workspace_path`).
+#[tracing::instrument(skip(app, state), fields(session_id = ?session_id))]
+pub async fn resolve_preview_workspace_root(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: Option<&str>,
+) -> Result<PathBuf, AppError> {
+    let started = Instant::now();
+    let target_sid = match session_id.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(sid) => Some(sid.to_string()),
+        None => state.last_active_session_id.lock().await.clone(),
+    };
+
+    let root_opt = if let Some(sid) = target_sid {
+        resolve_session_workspace_root(app, state, &sid).await?
+    } else {
+        store::get_default_workspace_path(app)?.map(PathBuf::from)
+    };
+
+    match root_opt {
+        Some(root) => {
+            tracing::info!(
+                target: "vellum::service",
+                root = %root.display(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "프리뷰 워크스페이스 루트 해석 완료"
+            );
+            Ok(root)
+        }
+        None => {
+            let err = AppError::ToolPathOutOfScope("활성 작업 폴더가 설정되지 않았습니다.".to_string());
+            tracing::error!(
+                target: "vellum::service",
+                error_code = %err.code(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "프리뷰 워크스페이스 루트 해석 실패"
+            );
+            Err(err)
+        }
+    }
+}
+
+/// 세션 ID 기준으로 작업 폴더 트리를 1뎁스 지연 로딩 조회합니다 (폴더 미설정 시 빈 목록 반환).
+#[tracing::instrument(skip(app, state), fields(session_id = %session_id, sub_path = ?sub_path))]
+pub async fn get_workspace_tree_for_session(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: &str,
+    sub_path: Option<String>,
+) -> Result<Vec<WorkspaceTreeNode>, AppError> {
+    let started = Instant::now();
+    let Some(root) = resolve_session_workspace_root(app, state, session_id).await? else {
+        tracing::info!(
+            target: "vellum::service",
+            session_id = %session_id,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "작업 폴더 미설정으로 빈 탐색기 목록 반환"
+        );
+        return Ok(Vec::new());
+    };
+
+    let blocking_span = tracing::Span::current();
+    tokio::task::spawn_blocking(move || {
+        let _guard = blocking_span.enter();
+        get_workspace_tree(&root, sub_path.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+}
+
+/// 작업 폴더 내 `.md`/`.html` 문서 및 일반 하위 폴더를 1뎁스 지연 로딩으로 조회합니다.
+#[tracing::instrument(skip(root), fields(root = %root.display(), sub_path = ?sub_path))]
+pub fn get_workspace_tree(
+    root: &Path,
+    sub_path: Option<&str>,
+) -> Result<Vec<WorkspaceTreeNode>, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::service",
+        root = %root.display(),
+        sub_path = ?sub_path,
+        "get_workspace_tree 시작"
+    );
+
+    let result = (|| -> Result<Vec<WorkspaceTreeNode>, AppError> {
+        let target_dir = match sub_path.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(sub) => resolve_path_within_root(root, sub)?,
+            None => root
+                .canonicalize()
+                .map_err(|_| AppError::ToolPathOutOfScope("활성 작업 폴더가 유효하지 않습니다.".to_string()))?,
+        };
+
+        let entries = fs_client::read_dir_entries(&target_dir)?;
+        let mut nodes: Vec<WorkspaceTreeNode> = entries
+            .into_iter()
+            .filter_map(|entry| {
+                let entry_path = Path::new(&entry.path);
+                if entry.is_dir {
+                    if is_ignored_dir_name(&entry.name) {
+                        return None;
+                    }
+                    return Some(WorkspaceTreeNode {
+                        name: entry.name,
+                        path: entry.path,
+                        is_dir: true,
+                        extension: None,
+                    });
+                }
+
+                if !is_previewable_doc_ext(entry_path) {
+                    return None;
+                }
+                let ext = entry_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|s| s.to_ascii_lowercase());
+                Some(WorkspaceTreeNode {
+                    name: entry.name,
+                    path: entry.path,
+                    is_dir: false,
+                    extension: ext,
+                })
+            })
+            .collect();
+
+        nodes.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+        });
+
+        Ok(nodes)
+    })();
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(nodes) => tracing::info!(
+            target: "vellum::service",
+            count = nodes.len(),
+            elapsed_ms = elapsed_ms,
+            "작업 폴더 1뎁스 트리 조회 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::service",
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "작업 폴더 1뎁스 트리 조회 실패: {err}"
+        ),
+    }
     result
 }

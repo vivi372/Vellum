@@ -20,6 +20,7 @@ pub struct AppState {
     pub cancellation_tokens: Arc<Mutex<HashMap<String, ActiveChatStream>>>,
     pub mcp_approvals: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
     pub active_workspaces: Arc<Mutex<HashMap<String, String>>>,
+    pub last_active_session_id: Arc<Mutex<Option<String>>>,
     pub tool_cache: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -31,6 +32,7 @@ impl AppState {
             cancellation_tokens: Arc::new(Mutex::new(HashMap::new())),
             mcp_approvals: Arc::new(Mutex::new(HashMap::new())),
             active_workspaces: Arc::new(Mutex::new(HashMap::new())),
+            last_active_session_id: Arc::new(Mutex::new(None)),
             tool_cache: Arc::new(Mutex::new(Vec::new())),
         }
     }

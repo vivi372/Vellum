@@ -18,3 +18,23 @@ export interface CreateSessionPayload {
 export interface DeleteSessionPayload {
   sessionId: string;
 }
+
+/** 세션 작업 폴더 전환 요청 페이로드 */
+export interface SetSessionWorkspacePayload {
+  sessionId: string;
+  path: string;
+}
+
+/** 작업 폴더 지연 로딩 탐색기 트리 노드 DTO */
+export interface WorkspaceTreeNode {
+  name: string;
+  path: string;
+  isDir: boolean;
+  extension: string | null;
+}
+
+/** 작업 폴더 트리 조회 요청 페이로드 */
+export interface GetWorkspaceTreePayload {
+  sessionId: string;
+  subPath?: string;
+}

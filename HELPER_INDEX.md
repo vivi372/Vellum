@@ -16,6 +16,16 @@
 | `src-tauri/src/shared/utils/mod.rs` | `mask_env_in_text` | 문자열 내 JSON `env` 및 민감 키(`apiKey`, `secret`, `token`) 값을 `***`로 마스킹. 메시지 저장 및 조회 시 사용 |
 | `src-tauri/src/domains/chat/helper/mod.rs` | `build_gemini_payload` | Gemini 4 암시적 캐싱 순서(`thinking_level` → `tools` → `system_instruction` → `contents`)로 API 페이로드 조립 |
 | `src-tauri/src/domains/chat/helper/mod.rs` | `mask_message_sensitive` | `ChatMessage`의 `content`와 `tool_meta`에 포함된 민감 `env` 값을 `***`로 마스킹 |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `resolve_path_within_root` | Path Guard: 요청 경로 정규화 및 활성 작업 폴더 외부 이탈(`../`, 심볼릭 링크) 차단 |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `strip_windows_verbatim` | Windows `canonicalize()`의 `\\?\` 접두사를 제거해 일반 절대 경로와 일관되게 비교 |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `is_inside_html_reference_dir` | 대상 경로가 읽기 전용 `references/html/` 폴더 내부인지 판별 (`write_file`/`edit_file` 쓰기 차단용) |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `resolve_html_reference_dir` | `references/html/` 폴더 탐색 (`current_dir`/프로젝트 루트 우선 → `resource_dir` 폴백) |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `resolve_read_only_reference_file` | 읽기 전용 HTML 레퍼런스 폴더 내 단일 파일 경로 검증 (`../` 및 경로 구분자 차단) |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `is_previewable_doc_ext` | `.md` / `.html` 확장자 판별. 탐색기 필터링 및 프리뷰 대상 판별 시 사용 |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `is_ignored_dir_name` | `.git`, `node_modules`, `target` 등 기본 제외 디렉토리 판별 |
+| `src-tauri/src/domains/tool/helper/mod.rs` | `slice_lines` | 대용량 파일 읽기 시 `start_line`~`end_line` 구간만 추출 |
+| `src-tauri/src/clients/http/mod.rs` | `truncate_chars` | 문자 수 기준 문자열 안전 절단 (`Tavily` 스니펫 1,500자 / `fetch` 본문 상한 적용) |
+| `src-tauri/src/clients/http/mod.rs` | `extract_clean_text_from_html` | HTML 응답에서 `<script>`/`<style>`/태그를 제거하고 정제된 텍스트 추출 |
 
 ---
 

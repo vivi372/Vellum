@@ -2,7 +2,10 @@ import { invokeCommand } from "../../../shared/api/tauriClient";
 import type {
   CreateSessionPayload,
   DeleteSessionPayload,
+  GetWorkspaceTreePayload,
   Session,
+  SetSessionWorkspacePayload,
+  WorkspaceTreeNode,
 } from "../types/session";
 
 /** 새 대화 세션을 생성합니다. */
@@ -26,5 +29,25 @@ export async function deleteSession(
 ): Promise<void> {
   return invokeCommand<void>("delete_session", {
     sessionId: payload.sessionId,
+  });
+}
+
+/** 세션의 활성 작업 폴더를 즉시 전환합니다. */
+export async function setSessionWorkspace(
+  payload: SetSessionWorkspacePayload
+): Promise<void> {
+  return invokeCommand<void>("set_session_workspace", {
+    sessionId: payload.sessionId,
+    path: payload.path,
+  });
+}
+
+/** 작업 폴더 내 `.md`/`.html` 문서 및 일반 하위 폴더를 1뎁스 지연 로딩으로 조회합니다. */
+export async function getWorkspaceTree(
+  payload: GetWorkspaceTreePayload
+): Promise<WorkspaceTreeNode[]> {
+  return invokeCommand<WorkspaceTreeNode[]>("get_workspace_tree", {
+    sessionId: payload.sessionId,
+    subPath: payload.subPath,
   });
 }

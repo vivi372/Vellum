@@ -21,9 +21,13 @@
 
 1. **1단계 — 개발 명세 (`CURRENT_UNIT_SPEC.md`):**
    * 개발 에이전트는 `04. 구현 마일스톤.md`에서 현재 진행할 미완료 `Unit N`을 파악한 뒤, 노트북에 **반드시 `"UnitN에 대한 개발명세를 알려주세요"`** 문구만 질의한다(임의의 부가 설명·설계 추측 금지).
-   * 내려받은 개발 명세를 프로젝트 루트에 `CURRENT_UNIT_SPEC.md`로 저장하고 즉시 읽기 전용으로 잠근 뒤(Windows: `attrib +R CURRENT_UNIT_SPEC.md` / macOS·Linux: `chmod 444 CURRENT_UNIT_SPEC.md`) 구현을 진행한다.
+   * 내려받은 개발 명세를 프로젝트 루트에 `CURRENT_UNIT_SPEC.md`로 저장하고 즉시 읽기 전용으로 잠근다(Windows: `attrib +R CURRENT_UNIT_SPEC.md` / macOS·Linux: `chmod 444 CURRENT_UNIT_SPEC.md`).
 
-2. **2단계 — 테스터 검증 명세 (`CURRENT_TEST_SPEC.md`):**
+2. **1.5단계 — 구현 전 플랜 수립 및 인터뷰 게이트 (필수):**
+   * `CURRENT_UNIT_SPEC.md` 저장·잠금 직후 **절대 바로 코드 작성에 들어가지 않는다.**
+   * 먼저 해당 Unit의 구현 계획(Plan)을 제시하고, 모호한 지점·설계 선택·엣지케이스를 사용자에게 질문(`ask_question` 또는 `/plan`·`/grill-me` 안내)하여 **사용자 방향 확정 후에만** 구현을 진행한다.
+
+3. **2단계 — 테스터 검증 명세 (`CURRENT_TEST_SPEC.md`):**
    * 구현이 완료되면 개발 에이전트는 테스터(`agy -p`) 호출 직전에 노트북에 해당 Unit의 검증·리뷰 명세를 질의(`"UnitN에 대한 테스트 명세를 알려주세요"`)하여 내려받는다.
    * 내려받은 검증·리뷰 명세를 프로젝트 루트에 `CURRENT_TEST_SPEC.md`로 저장하고 즉시 읽기 전용으로 잠근 뒤(Windows: `attrib +R CURRENT_TEST_SPEC.md` / macOS·Linux: `chmod 444 CURRENT_TEST_SPEC.md`), 테스터 에이전트를 호출한다.
 
