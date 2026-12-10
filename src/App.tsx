@@ -1,8 +1,6 @@
 // Vellum 데스크톱 AI 워크스테이션 루트 애플리케이션 (Unit 6 4영역 레이아웃 & 훅 조립)
 
-import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
 import "./App.css";
 import {
   ChatArea,
@@ -12,7 +10,7 @@ import {
   useMcpApproval,
   useMessagePagination,
 } from "./features/chat";
-import { type PreviewTab, usePreviewTabs } from "./features/preview";
+import { PreviewPanel, usePreviewTabs } from "./features/preview";
 import {
   Sidebar,
   useSessions,
@@ -20,7 +18,12 @@ import {
   useWorkspacePicker,
   WorkspaceBar,
 } from "./features/session";
-import { useExternalMcp, useSettings } from "./features/settings";
+import {
+  type AppSettings,
+  SettingsModal,
+  useExternalMcp,
+  useSettings,
+} from "./features/settings";
 import { registerErrorNotifier } from "./shared/api/tauriClient";
 import { ErrorModal, ToastBanner } from "./shared/components";
 import { TAURI_EVENTS } from "./shared/constants/events";
@@ -30,46 +33,6 @@ import type { InvokeError } from "./shared/types/ipc";
 function runSafely(promise: Promise<unknown>): void {
   void promise.catch(() => undefined);
 }
-
-interface PreviewTabButtonProps {
-  tab: PreviewTab;
-  isActive: boolean;
-  onSelect: (tabId: string) => void;
-  onClose: (tabId: string) => void;
-}
-
-const PreviewTabButton: React.FC<PreviewTabButtonProps> = ({
-  tab,
-  isActive,
-  onSelect,
-  onClose,
-}) => {
-  const tabClass = isActive
-    ? "bg-[var(--v-paper)] text-[var(--v-ink)] border-[var(--v-border)]"
-    : "bg-transparent text-[var(--v-muted)] border-transparent hover:text-[var(--v-ink)]";
-
-  const handleCloseClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    onClose(tab.id);
-  };
-
-  return (
-    <div
-      className={`flex items-center gap-1.5 px-2.5 py-1 border rounded-none text-[11.5px] font-mono cursor-pointer ${tabClass}`}
-      onClick={() => onSelect(tab.id)}
-    >
-      <span className="truncate max-w-[140px]">{tab.fileName}</span>
-      <button
-        type="button"
-        onClick={handleCloseClick}
-        aria-label={`${tab.fileName} 탭 닫기`}
-        className="text-[var(--v-muted)] hover:text-[var(--v-ink)]"
-      >
-        <X className="w-3 h-3" />
-      </button>
-    </div>
-  );
-};
 
 interface PendingSendItem {
   sessionId: string | null;
@@ -124,8 +87,14 @@ function App() {
     return () => clearTimeout(timer);
   }, [toastError]);
 
-  const { settings, loadSettings } = useSettings();
-  const { servers: externalMcpServers } = useExternalMcp();
+  const { settings, saving: settingsSaving, loadSettings, saveSettings } =
+    useSettings();
+  const {
+    servers: externalMcpServers,
+    connecting: mcpConnecting,
+    connectServer: connectMcpServer,
+    toggleServer: toggleMcpServer,
+  } = useExternalMcp();
 
   useEffect(() => {
     runSafely(loadSettings());
@@ -178,10 +147,13 @@ function App() {
     tabs: previewTabs,
     activeTabId: activePreviewTabId,
     activeTab: activePreviewTab,
+    loading: previewLoading,
     setOpen: setPreviewOpen,
     selectTab: selectPreviewTab,
     closeTab: closePreviewTab,
+    clearHighlight: clearPreviewHighlight,
     openFromFile,
+    refreshTab: refreshPreviewTab,
   } = usePreviewTabs(activeSessionId);
 
   const {
@@ -341,6 +313,18 @@ function App() {
     [activeSessionId, appendMessage, createNewSession, sendMessage]
   );
 
+  const handleSaveSettings = useCallback(
+    async (next: AppSettings): Promise<AppSettings | null> => {
+      const saved = await saveSettings(next);
+      if (saved) {
+        runSafely(refreshSessions());
+        runSafely(refreshTree());
+      }
+      return saved;
+    },
+    [refreshSessions, refreshTree, saveSettings]
+  );
+
   const modelName = settings?.model ?? "Gemini 4 Hydrogen";
   const contextLimitN = settings?.contextLimitN ?? 20;
   const contextTrimBlockM = settings?.contextTrimBlockM ?? 10;
@@ -431,67 +415,34 @@ function App() {
             onRejectMcp={(id) => runSafely(rejectMcp(id))}
           />
 
-          {/* Unit 7에서 PreviewPanel 전용 뷰어(.md/.html iframe/하이라이트)로 교체될 프리뷰 분할 경계 */}
           {previewOpen && (
-            <aside className="border-l border-[var(--v-border)] bg-[var(--v-paper)] flex flex-col min-w-0 min-h-0">
-              <div className="h-10 border-b border-[var(--v-border)] bg-[var(--v-canvas)] px-2 flex items-center justify-between gap-2 overflow-x-auto">
-                <div className="flex items-center gap-1 min-w-0">
-                  {previewTabs.map((tab) => (
-                    <PreviewTabButton
-                      key={tab.id}
-                      tab={tab}
-                      isActive={tab.id === activePreviewTabId}
-                      onSelect={selectPreviewTab}
-                      onClose={closePreviewTab}
-                    />
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPreviewOpen(false)}
-                  aria-label="프리뷰 닫기"
-                  className="p-1 text-[var(--v-muted)] hover:text-[var(--v-ink)] shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-auto p-4 font-mono text-[12px] text-[var(--v-ink-body)] whitespace-pre-wrap">
-                {activePreviewTab
-                  ? activePreviewTab.content
-                  : "열린 프리뷰 문서가 없습니다."}
-              </div>
-            </aside>
+            <PreviewPanel
+              tabs={previewTabs}
+              activeTabId={activePreviewTabId}
+              activeTab={activePreviewTab}
+              loading={previewLoading}
+              onSelectTab={selectPreviewTab}
+              onCloseTab={closePreviewTab}
+              onClearHighlight={clearPreviewHighlight}
+              onRefreshTab={refreshPreviewTab}
+              onClosePanel={() => setPreviewOpen(false)}
+            />
           )}
         </main>
       </div>
 
-      {/* Unit 7에서 3개 탭 SettingsModal로 교체될 설정 모달 진입 경계 */}
-      {isSettingsOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-md bg-[var(--v-paper)] border border-[var(--v-border)] rounded-none p-5">
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-[var(--v-border)]">
-              <span className="font-mono text-[12px] font-medium uppercase tracking-[0.05em] text-[var(--v-ink)]">
-                SETTINGS (UNIT 7 BINDING TARGET)
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                aria-label="설정 모달 닫기"
-                className="text-[var(--v-muted)] hover:text-[var(--v-ink)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-[13px] text-[var(--v-muted)] leading-relaxed">
-              설정 모달 상세 탭(API/모델, 에이전트/토큰, 외부 MCP 서버) 바인딩은 Unit 7에서 연결됩니다.
-            </p>
-          </div>
-        </div>
-      )}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        darkMode={darkMode}
+        settings={settings}
+        saving={settingsSaving}
+        mcpServers={externalMcpServers}
+        mcpConnecting={mcpConnecting}
+        onClose={() => setIsSettingsOpen(false)}
+        onSaveSettings={handleSaveSettings}
+        onConnectMcp={connectMcpServer}
+        onToggleMcp={toggleMcpServer}
+      />
 
       <ToastBanner error={toastError} onDismiss={() => setToastError(null)} />
       <ErrorModal

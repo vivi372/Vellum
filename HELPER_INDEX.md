@@ -41,6 +41,8 @@
 | `src/shared/utils/format.ts` | `maskSensitiveFields` | 객체/배열 내 민감 키(`apiKey`, `env`, `token`, `secret`, `password`)를 `***`로 마스킹. `traceLogger` 로깅 전 호출 |
 | `src/features/session/helpers/pathHelper.ts` | `shortenWorkspacePath`, `normalizeFsPath`, `areSameFsPath`, `toRelativeWorkspacePath` | 긴 작업 폴더 경로 축약, Windows `\\?\` 접두사 제거 및 상대 경로/동일 경로 비교 시 사용 |
 | `src/features/chat/helpers/chatHelper.ts` | `extractCodeBlocks`, `formatCacheHitSummary`, `parseToolMetaEntries`, `insertPathAtCursor` | 마크다운 코드 블록 추출, 캐시 적중 지표 포맷팅, `toolMeta` 파싱 및 커서 공백 보정 경로 삽입 시 사용 |
-| `src/features/settings/helpers/mcpConfigHelper.ts` | `parseAndValidateMcpConfigJson` | 사용자가 입력한 외부 MCP JSON 설정을 파싱 및 스키마 검증할 때 |
+| `src/features/settings/helpers/mcpConfigHelper.ts` | `parseAndValidateMcpConfigJson`, `parseAndValidateMcpConfigList` | 단일 MCP JSON 및 `{ mcpServers: ... }` 다중 MCP JSON 설정을 파싱 및 스키마 검증할 때 |
 | `src/features/preview/helpers/previewTabHelper.ts` | `resolvePreviewKind`, `buildPreviewTab`, `upsertPreviewTab`, `closePreviewTab` | `.md`/`.html` 프리뷰 확장자 판별 및 다중 탭 생성·병합·닫기 상태 계산 시 |
 | `src/features/preview/helpers/htmlHighlightHelper.ts` | `injectHtmlHighlightScript`, `postHighlightToIframe` | 원본 `.html` 파일 수정 없이 샌드박스 `iframe`에 하이라이트 스크립트 주입 및 `postMessage` 전송 시 |
+| `src/features/preview/helpers/markdownHighlightHelper.ts` | `splitLineByQuery`, `buildMarkdownHighlightLines` | `.md` 프리뷰 하이라이트 라인 매칭, 최초 매치 계산 및 키워드 분할 시 (MarkdownViewer) |
+| `src/features/settings/helpers/settingsValidationHelper.ts` | `validateSettingsDraft` | 설정 모달 저장 전 N/M 및 도구 반복 상한 경계값 검증 시 (SettingsModal) |

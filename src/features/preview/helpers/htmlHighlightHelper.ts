@@ -20,8 +20,9 @@ const HIGHLIGHT_RUNTIME_SCRIPT = `
     }
   }
   function applyQueryHighlight(query) {
-    if (!query || !document.body) return;
-    var lowerQuery = query.toLowerCase();
+    var trimmedQuery = query ? String(query).trim() : "";
+    if (!trimmedQuery || !document.body) return;
+    var lowerQuery = trimmedQuery.toLowerCase();
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
     var firstMark = null;
     var nodes = [];
@@ -44,8 +45,8 @@ const HIGHLIGHT_RUNTIME_SCRIPT = `
       mark.style.color = "#111827";
       mark.style.padding = "0 2px";
       mark.style.borderRadius = "2px";
-      mark.textContent = text.slice(idx, idx + query.length);
-      var after = document.createTextNode(text.slice(idx + query.length));
+      mark.textContent = text.slice(idx, idx + trimmedQuery.length);
+      var after = document.createTextNode(text.slice(idx + trimmedQuery.length));
       var parent = textNode.parentNode;
       parent.replaceChild(after, textNode);
       parent.insertBefore(mark, after);
@@ -60,8 +61,8 @@ const HIGHLIGHT_RUNTIME_SCRIPT = `
     if (!event.data || event.data.type !== "${VELLUM_HIGHLIGHT_MSG_TYPE}") return;
     clearMarks();
     var hl = event.data.highlight;
-    if (hl && hl.query) {
-      applyQueryHighlight(String(hl.query));
+    if (hl && hl.query && String(hl.query).trim()) {
+      applyQueryHighlight(String(hl.query).trim());
     }
   });
 })();

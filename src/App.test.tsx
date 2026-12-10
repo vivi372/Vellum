@@ -157,7 +157,7 @@ describe("App Unit 6 UI 바인딩", () => {
       fireEvent.click(screen.getAllByText("report.md")[0]);
     });
     await waitFor(() => {
-      expect(screen.getByText("# 리포트 본문")).toBeTruthy();
+      expect(screen.getByText("리포트 본문")).toBeTruthy();
     });
 
     // 3) write_file running/failed 시에는 탐색기 재조회 안 함, completed 시에만 재조회
@@ -366,5 +366,56 @@ describe("App Unit 6 UI 바인딩", () => {
       });
     });
     expect(screen.getByText("스트리밍 첫 응답")).toBeTruthy();
+  });
+
+  it("설정 모달에서 모델(Hydrogen → Neon) 변경 저장 시 ChatInput 모델 배지가 즉시 동기화된다", async () => {
+    const currentSettings = {
+      geminiApiKey: "***",
+      tavilyApiKey: "***",
+      model: "Gemini 4 Hydrogen",
+      systemPrompt: "기본",
+      defaultWorkspacePath: "C:/ws",
+      maxToolLoopCount: 15,
+      contextLimitN: 20,
+      contextTrimBlockM: 10,
+    };
+
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      if (cmd === "get_settings") return { ...currentSettings };
+      if (cmd === "update_settings") {
+        const next = (args as { settings: typeof currentSettings }).settings;
+        Object.assign(currentSettings, next);
+        return { ...currentSettings };
+      }
+      if (cmd === "get_mcp_servers") return [];
+      if (cmd === "get_sessions") return [];
+      if (cmd === "get_workspace_tree") return [];
+      return null;
+    });
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Hydrogen")).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("환경 설정"));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText("Gemini 4 Neon"));
+    await act(async () => {
+      fireEvent.click(screen.getByText("저장"));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByText("Neon")).toBeTruthy();
+    });
   });
 });

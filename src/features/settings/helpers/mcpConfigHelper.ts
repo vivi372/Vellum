@@ -2,31 +2,19 @@
 
 import type { ConnectMcpServerRequest } from "../types/settings";
 
-/**
- * 사용자가 입력한 MCP 서버 JSON 문자열을 파싱하여 `ConnectMcpServerRequest`로 정규화합니다.
- * `{ serverName, command, args?, env? }` 형태를 지원합니다.
- */
-export function parseAndValidateMcpConfigJson(
-  rawJson: string
+function validateServerEntry(
+  serverName: string,
+  entry: unknown
 ): ConnectMcpServerRequest {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    throw new Error("유효한 JSON 형식이 아닙니다.");
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    throw new Error(`${serverName} 서버 설정은 JSON 객체여야 합니다.`);
   }
 
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("MCP 설정은 JSON 객체여야 합니다.");
-  }
-
-  const record = parsed as Record<string, unknown>;
-  const serverName =
-    typeof record.serverName === "string" ? record.serverName.trim() : "";
+  const record = entry as Record<string, unknown>;
   const command =
     typeof record.command === "string" ? record.command.trim() : "";
 
-  if (!serverName) {
+  if (!serverName.trim()) {
     throw new Error("serverName 필드가 필요합니다.");
   }
   if (!command) {
@@ -62,9 +50,71 @@ export function parseAndValidateMcpConfigJson(
   }
 
   return {
-    serverName,
+    serverName: serverName.trim(),
     command,
     args,
     env,
   };
+}
+
+/**
+ * 단일 MCP 서버 JSON(`{ serverName, command, args?, env? }`)을 파싱·검증합니다.
+ */
+export function parseAndValidateMcpConfigJson(
+  rawJson: string
+): ConnectMcpServerRequest {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error("유효한 JSON 형식이 아닙니다.");
+  }
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("MCP 설정은 JSON 객체여야 합니다.");
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const serverName =
+    typeof record.serverName === "string" ? record.serverName.trim() : "";
+  return validateServerEntry(serverName, record);
+}
+
+/**
+ * `{ serverName, command, args?, env? }` 단일 형식과 `{ mcpServers: { [name]: ... } }` 다중 형식을 모두 파싱·검증합니다.
+ */
+export function parseAndValidateMcpConfigList(
+  rawJson: string
+): ConnectMcpServerRequest[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error("유효한 JSON 형식이 아닙니다.");
+  }
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("MCP 설정은 JSON 객체여야 합니다.");
+  }
+
+  const record = parsed as Record<string, unknown>;
+  if ("mcpServers" in record) {
+    const serversObj = record.mcpServers;
+    if (
+      typeof serversObj !== "object" ||
+      serversObj === null ||
+      Array.isArray(serversObj)
+    ) {
+      throw new Error('"mcpServers" 필드는 키-값 객체여야 합니다.');
+    }
+    const entries = Object.entries(serversObj as Record<string, unknown>);
+    if (entries.length === 0) {
+      throw new Error("등록할 MCP 서버 항목이 비어 있습니다.");
+    }
+    return entries.map(([name, cfg]) => validateServerEntry(name, cfg));
+  }
+
+  const serverName =
+    typeof record.serverName === "string" ? record.serverName.trim() : "";
+  return [validateServerEntry(serverName, record)];
 }
