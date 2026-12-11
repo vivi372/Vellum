@@ -1,7 +1,8 @@
 // 좌측 사이드바 컴포넌트 (상단 세션 목록 아코디언 + 하단 작업 폴더 탐색기 + 최하단 고정 설정 버튼)
 
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   ChevronDown,
   ChevronRight,
@@ -39,6 +40,9 @@ interface SidebarProps {
   onPickWorkspace: () => void;
   onOpenFile: (filePath: string) => void;
   onInsertPath: (relativePath: string) => void;
+  onDeleteWorkspaceItem?: (targetPath: string) => void;
+  onMoveWorkspaceItem?: (sourcePath: string, targetDirPath: string | null) => void;
+  onImportWorkspaceFiles?: (sourcePaths: string[]) => void;
   onOpenSettings: () => void;
 }
 
@@ -68,10 +72,113 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onPickWorkspace,
   onOpenFile,
   onInsertPath,
+  onDeleteWorkspaceItem,
+  onMoveWorkspaceItem,
+  onImportWorkspaceFiles,
   onOpenSettings,
 }) => {
   const [sessionsAccordionOpen, setSessionsAccordionOpen] = useState(true);
   const [explorerAccordionOpen, setExplorerAccordionOpen] = useState(true);
+  const [isExternalDragOver, setIsExternalDragOver] = useState(false);
+  const [isRootMoveOver, setIsRootMoveOver] = useState(false);
+  const explorerContainerRef = useRef<HTMLDivElement | null>(null);
+  const onImportRef = useRef(onImportWorkspaceFiles);
+  onImportRef.current = onImportWorkspaceFiles;
+
+  // Tauri WebView 외부 OS 파일 탐색기 드래그 앤 드롭 이벤트 구독
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      !("__TAURI_INTERNALS__" in window)
+    ) {
+      return;
+    }
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+
+    const isInsideExplorer = (pos: { x: number; y: number } | undefined) => {
+      const el = explorerContainerRef.current;
+      if (!el || !pos) {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const clientX = pos.x / dpr;
+      const clientY = pos.y / dpr;
+      const inScaled =
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom;
+      const inLogical =
+        pos.x >= rect.left &&
+        pos.x <= rect.right &&
+        pos.y >= rect.top &&
+        pos.y <= rect.bottom;
+      return inScaled || inLogical;
+    };
+
+    try {
+      void getCurrentWebview()
+        .onDragDropEvent((event) => {
+          if (disposed) {
+            return;
+          }
+          const payload = event.payload;
+          if (payload.type === "enter" || payload.type === "over") {
+            setIsExternalDragOver(isInsideExplorer(payload.position));
+          } else if (payload.type === "leave") {
+            setIsExternalDragOver(false);
+          } else if (payload.type === "drop") {
+            const inside = isInsideExplorer(payload.position);
+            setIsExternalDragOver(false);
+            if (inside && payload.paths.length > 0) {
+              onImportRef.current?.(payload.paths);
+            }
+          }
+        })
+        .then((fn) => {
+          if (disposed) {
+            fn();
+          } else {
+            unlisten = fn;
+          }
+        })
+        .catch(() => undefined);
+    } catch {
+      // 브라우저/테스트 환경에서는 WebView 드롭 리스너를 생략
+    }
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const handleExplorerRootDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("application/x-vellum-path")) {
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (!isRootMoveOver) {
+      setIsRootMoveOver(true);
+    }
+  };
+
+  const handleExplorerRootDragLeave = () => {
+    setIsRootMoveOver(false);
+  };
+
+  const handleExplorerRootDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const sourcePath = e.dataTransfer.getData("application/x-vellum-path");
+    setIsRootMoveOver(false);
+    if (!sourcePath) {
+      return;
+    }
+    e.preventDefault();
+    onMoveWorkspaceItem?.(sourcePath, null);
+  };
 
   const mobileClass = isOpenMobile
     ? "translate-x-0"
@@ -159,7 +266,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* 하단 아코디언: 작업 폴더 탐색기 */}
         <div
-          className={`flex flex-col min-h-0 border-t border-[var(--v-border)] ${explorerFlexClass}`}
+          ref={explorerContainerRef}
+          onDragOver={handleExplorerRootDragOver}
+          onDragLeave={handleExplorerRootDragLeave}
+          onDrop={handleExplorerRootDrop}
+          className={`relative flex flex-col min-h-0 border-t border-[var(--v-border)] ${explorerFlexClass} ${
+            isRootMoveOver || isExternalDragOver
+              ? "ring-2 ring-inset ring-[var(--v-accent)] bg-[var(--v-accent)]/5"
+              : ""
+          }`}
         >
           <div
             onClick={() => setExplorerAccordionOpen((o) => !o)}
@@ -207,6 +322,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {explorerAccordionOpen && (
             <div className="flex-1 overflow-y-auto py-1.5">
+              {isExternalDragOver && (
+                <div className="mx-2 mb-1.5 px-2.5 py-2 border border-dashed border-[var(--v-accent)] bg-[var(--v-accent)]/10 text-[11px] font-mono text-[var(--v-ink)] text-center">
+                  여기에 놓아 작업 폴더로 복사
+                </div>
+              )}
               <WorkspaceExplorerTree
                 nodes={rootNodes}
                 workspaceRoot={workspacePath}
@@ -218,6 +338,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onToggleFolder={onToggleFolder}
                 onOpenFile={onOpenFile}
                 onInsertPath={onInsertPath}
+                onDeleteItem={onDeleteWorkspaceItem}
+                onMoveItem={onMoveWorkspaceItem}
               />
             </div>
           )}

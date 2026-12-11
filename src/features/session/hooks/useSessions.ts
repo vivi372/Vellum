@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { TAURI_EVENTS } from "../../../shared/constants/events";
+import { useTauriEvent } from "../../../shared/hooks/useTauriEvent";
 import {
   createSession,
   deleteSession,
@@ -93,6 +95,23 @@ export function useSessions(autoLoad = true): UseSessionsResult {
       });
     }
   }, [autoLoad, refreshSessions]);
+
+  const handleTitleUpdated = useCallback(
+    (payload: { sessionId: string; title: string }) => {
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === payload.sessionId ? { ...s, title: payload.title } : s
+        )
+      );
+    },
+    []
+  );
+
+  useTauriEvent<{ sessionId: string; title: string }>(
+    TAURI_EVENTS.SESSION_TITLE_UPDATED,
+    handleTitleUpdated,
+    true
+  );
 
   return {
     sessions,

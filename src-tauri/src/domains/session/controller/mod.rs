@@ -381,3 +381,126 @@ pub async fn rename_session(
     .instrument(span)
     .await
 }
+
+/// 작업 폴더 내 파일 또는 폴더를 삭제하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn delete_workspace_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: Option<String>,
+    target_path: String,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_delete_workspace_item",
+        trace_id = %tid,
+        session_id = ?session_id,
+        target_path = %target_path
+    );
+    async move {
+        let started = Instant::now();
+        let result = service::delete_workspace_item(
+            &app,
+            &state,
+            session_id.as_deref(),
+            &target_path,
+        )
+        .await;
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "delete_workspace_item 완료"
+        );
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 작업 폴더 내 파일 또는 폴더를 다른 폴더로 이동하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn move_workspace_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: Option<String>,
+    source_path: String,
+    target_dir_path: Option<String>,
+    trace_id: Option<String>,
+) -> Result<String, AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_move_workspace_item",
+        trace_id = %tid,
+        session_id = ?session_id,
+        source_path = %source_path,
+        target_dir_path = ?target_dir_path
+    );
+    async move {
+        let started = Instant::now();
+        let result = service::move_workspace_item(
+            &app,
+            &state,
+            session_id.as_deref(),
+            &source_path,
+            target_dir_path.as_deref(),
+        )
+        .await;
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "move_workspace_item 완료"
+        );
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 외부 파일 탐색기에서 드롭된 파일들을 작업 폴더로 복사해 가져오는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn import_workspace_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: Option<String>,
+    source_paths: Vec<String>,
+    target_dir_path: Option<String>,
+    trace_id: Option<String>,
+) -> Result<Vec<String>, AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_import_workspace_files",
+        trace_id = %tid,
+        session_id = ?session_id,
+        count = source_paths.len(),
+        target_dir_path = ?target_dir_path
+    );
+    async move {
+        let started = Instant::now();
+        let result = service::import_workspace_files(
+            &app,
+            &state,
+            session_id.as_deref(),
+            source_paths,
+            target_dir_path.as_deref(),
+        )
+        .await;
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "import_workspace_files 완료"
+        );
+        result
+    }
+    .instrument(span)
+    .await
+}

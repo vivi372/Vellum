@@ -646,3 +646,210 @@ pub fn get_workspace_tree(
     }
     result
 }
+
+/// 디렉토리를 재귀적으로 복사하는 내부 보조 함수입니다.
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let dst_path = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive(&entry.path(), &dst_path)?;
+        } else {
+            std::fs::copy(entry.path(), dst_path)?;
+        }
+    }
+    Ok(())
+}
+
+/// 충돌 없는 대상 경로(`name (1).ext`)를 계산합니다.
+fn resolve_non_conflicting_dest(dest_dir: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
+    let candidate = dest_dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let name_path = Path::new(file_name);
+    let stem = name_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let ext = name_path.extension().and_then(|s| s.to_str());
+    for idx in 1..1000 {
+        let next_name = match ext {
+            Some(e) => format!("{stem} ({idx}).{e}"),
+            None => format!("{stem} ({idx})"),
+        };
+        let next_path = dest_dir.join(next_name);
+        if !next_path.exists() {
+            return next_path;
+        }
+    }
+    dest_dir.join(format!("{stem}_{}", now_millis()))
+}
+
+/// 활성 작업 폴더 내 파일 또는 폴더를 Path Guard 검증 후 삭제합니다.
+#[tracing::instrument(skip(app, state), fields(session_id = ?session_id, target_path = %target_path))]
+pub async fn delete_workspace_item(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: Option<&str>,
+    target_path: &str,
+) -> Result<(), AppError> {
+    let root = resolve_preview_workspace_root(app, state, session_id).await?;
+    let target_owned = target_path.to_string();
+
+    tokio::task::spawn_blocking(move || {
+        let canonical_root = crate::domains::tool::helper::strip_windows_verbatim(
+            &root
+                .canonicalize()
+                .map_err(|_| AppError::ToolPathOutOfScope("활성 작업 폴더가 유효하지 않습니다.".to_string()))?,
+        );
+        let target = resolve_path_within_root(&root, &target_owned)?;
+        if target == canonical_root {
+            return Err(AppError::ToolPathOutOfScope(
+                "작업 폴더 루트 자체는 삭제할 수 없습니다.".to_string(),
+            ));
+        }
+        if !target.exists() {
+            return Err(AppError::ToolNotFound(target_owned));
+        }
+        if target.is_dir() {
+            std::fs::remove_dir_all(&target).map_err(|e| {
+                AppError::ToolExecutionFailed(format!("폴더 삭제 실패: {e}"))
+            })?;
+        } else {
+            std::fs::remove_file(&target).map_err(|e| {
+                AppError::ToolExecutionFailed(format!("파일 삭제 실패: {e}"))
+            })?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+}
+
+/// 활성 작업 폴더 내 파일 또는 폴더를 다른 폴더(또는 루트)로 이동합니다.
+#[tracing::instrument(skip(app, state), fields(session_id = ?session_id, source_path = %source_path, target_dir_path = ?target_dir_path))]
+pub async fn move_workspace_item(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: Option<&str>,
+    source_path: &str,
+    target_dir_path: Option<&str>,
+) -> Result<String, AppError> {
+    let root = resolve_preview_workspace_root(app, state, session_id).await?;
+    let source_owned = source_path.to_string();
+    let target_dir_owned = target_dir_path.map(|s| s.to_string());
+
+    tokio::task::spawn_blocking(move || {
+        let canonical_root = crate::domains::tool::helper::strip_windows_verbatim(
+            &root
+                .canonicalize()
+                .map_err(|_| AppError::ToolPathOutOfScope("활성 작업 폴더가 유효하지 않습니다.".to_string()))?,
+        );
+        let source = resolve_path_within_root(&root, &source_owned)?;
+        if source == canonical_root {
+            return Err(AppError::ToolPathOutOfScope(
+                "작업 폴더 루트 자체는 이동할 수 없습니다.".to_string(),
+            ));
+        }
+        if !source.exists() {
+            return Err(AppError::ToolNotFound(source_owned));
+        }
+
+        let dest_dir = match target_dir_owned.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(dir) => resolve_path_within_root(&root, dir)?,
+            None => canonical_root,
+        };
+        if !dest_dir.is_dir() {
+            return Err(AppError::ToolExecutionFailed(
+                "이동 대상이 폴더가 아닙니다.".to_string(),
+            ));
+        }
+        if source.is_dir() && dest_dir.starts_with(&source) {
+            return Err(AppError::ToolExecutionFailed(
+                "폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다.".to_string(),
+            ));
+        }
+
+        let file_name = source
+            .file_name()
+            .ok_or_else(|| AppError::ToolExecutionFailed("파일 이름을 확인할 수 없습니다.".to_string()))?;
+        let dest_path = dest_dir.join(file_name);
+        if dest_path == source {
+            return Ok(dest_path.to_string_lossy().to_string());
+        }
+        if dest_path.exists() {
+            return Err(AppError::ToolExecutionFailed(
+                "대상 폴더에 같은 이름의 항목이 이미 존재합니다.".to_string(),
+            ));
+        }
+
+        std::fs::rename(&source, &dest_path).map_err(|e| {
+            AppError::ToolExecutionFailed(format!("항목 이동 실패: {e}"))
+        })?;
+        Ok(dest_path.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+}
+
+/// 외부 파일 탐색기에서 드롭한 파일/폴더를 활성 작업 폴더로 복사해 가져옵니다.
+#[tracing::instrument(skip(app, state), fields(session_id = ?session_id, count = source_paths.len(), target_dir_path = ?target_dir_path))]
+pub async fn import_workspace_files(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: Option<&str>,
+    source_paths: Vec<String>,
+    target_dir_path: Option<&str>,
+) -> Result<Vec<String>, AppError> {
+    let root = resolve_preview_workspace_root(app, state, session_id).await?;
+    let target_dir_owned = target_dir_path.map(|s| s.to_string());
+
+    tokio::task::spawn_blocking(move || {
+        let canonical_root = crate::domains::tool::helper::strip_windows_verbatim(
+            &root
+                .canonicalize()
+                .map_err(|_| AppError::ToolPathOutOfScope("활성 작업 폴더가 유효하지 않습니다.".to_string()))?,
+        );
+        let dest_dir = match target_dir_owned.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(dir) => resolve_path_within_root(&root, dir)?,
+            None => canonical_root,
+        };
+        if !dest_dir.is_dir() {
+            return Err(AppError::ToolExecutionFailed(
+                "가져오기 대상이 폴더가 아닙니다.".to_string(),
+            ));
+        }
+
+        let mut imported = Vec::new();
+        for raw_src in source_paths {
+            let trimmed = raw_src.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let src = PathBuf::from(trimmed);
+            if !src.exists() {
+                continue;
+            }
+            let Some(file_name) = src.file_name() else {
+                continue;
+            };
+            let dest_path = resolve_non_conflicting_dest(&dest_dir, file_name);
+            if src.is_dir() {
+                copy_dir_recursive(&src, &dest_path).map_err(|e| {
+                    AppError::ToolExecutionFailed(format!("폴더 복사 실패: {e}"))
+                })?;
+            } else {
+                std::fs::copy(&src, &dest_path).map_err(|e| {
+                    AppError::ToolExecutionFailed(format!("파일 복사 실패: {e}"))
+                })?;
+            }
+            imported.push(dest_path.to_string_lossy().to_string());
+        }
+        Ok(imported)
+    })
+    .await
+    .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+}

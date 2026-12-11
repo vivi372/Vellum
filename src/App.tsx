@@ -169,6 +169,9 @@ function App() {
     isLoadingRoot,
     refreshTree,
     toggleFolder,
+    deleteItem,
+    moveItem,
+    importExternalFiles,
   } = useWorkspaceExplorer(activeSessionId, activeWorkspacePath);
 
   const { pickWorkspaceFolder } = useWorkspacePicker({
@@ -467,6 +470,9 @@ function App() {
           onPickWorkspace={() => runSafely(pickWorkspaceFolder())}
           onOpenFile={handleOpenPreviewFile}
           onInsertPath={handleInsertPath}
+          onDeleteWorkspaceItem={(path) => runSafely(deleteItem(path))}
+          onMoveWorkspaceItem={(src, dir) => runSafely(moveItem(src, dir))}
+          onImportWorkspaceFiles={(paths) => runSafely(importExternalFiles(paths))}
           onOpenSettings={() => setIsSettingsOpen(true)}
         />
 

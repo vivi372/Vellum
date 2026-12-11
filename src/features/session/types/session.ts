@@ -44,3 +44,23 @@ export interface GetWorkspaceTreePayload {
   sessionId: string;
   subPath?: string;
 }
+
+/** 작업 폴더 항목 삭제 요청 페이로드 */
+export interface DeleteWorkspaceItemPayload {
+  sessionId?: string | null;
+  targetPath: string;
+}
+
+/** 작업 폴더 항목 이동 요청 페이로드 */
+export interface MoveWorkspaceItemPayload {
+  sessionId?: string | null;
+  sourcePath: string;
+  targetDirPath?: string | null;
+}
+
+/** 외부 파일 작업 폴더 복사 가져오기 요청 페이로드 */
+export interface ImportWorkspaceFilesPayload {
+  sessionId?: string | null;
+  sourcePaths: string[];
+  targetDirPath?: string | null;
+}

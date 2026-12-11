@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getWorkspaceTree } from "../api/sessionApi";
+import {
+  deleteWorkspaceItem,
+  getWorkspaceTree,
+  importWorkspaceFiles,
+  moveWorkspaceItem,
+} from "../api/sessionApi";
 import type { WorkspaceTreeNode } from "../types/session";
 
 export interface UseWorkspaceExplorerResult {
@@ -10,6 +15,12 @@ export interface UseWorkspaceExplorerResult {
   isLoadingRoot: boolean;
   refreshTree: () => Promise<void>;
   toggleFolder: (folderPath: string) => Promise<void>;
+  deleteItem: (targetPath: string) => Promise<void>;
+  moveItem: (sourcePath: string, targetDirPath: string | null) => Promise<void>;
+  importExternalFiles: (
+    sourcePaths: string[],
+    targetDirPath?: string | null
+  ) => Promise<void>;
 }
 
 /**
@@ -106,6 +117,36 @@ export function useWorkspaceExplorer(
     });
   }, [refreshTree]);
 
+  const deleteItem = useCallback(
+    async (targetPath: string): Promise<void> => {
+      await deleteWorkspaceItem({ sessionId, targetPath });
+      await refreshTree();
+    },
+    [sessionId, refreshTree]
+  );
+
+  const moveItem = useCallback(
+    async (sourcePath: string, targetDirPath: string | null): Promise<void> => {
+      await moveWorkspaceItem({ sessionId, sourcePath, targetDirPath });
+      await refreshTree();
+    },
+    [sessionId, refreshTree]
+  );
+
+  const importExternalFiles = useCallback(
+    async (
+      sourcePaths: string[],
+      targetDirPath?: string | null
+    ): Promise<void> => {
+      if (sourcePaths.length === 0) {
+        return;
+      }
+      await importWorkspaceFiles({ sessionId, sourcePaths, targetDirPath });
+      await refreshTree();
+    },
+    [sessionId, refreshTree]
+  );
+
   return {
     rootNodes,
     childrenByPath,
@@ -114,5 +155,8 @@ export function useWorkspaceExplorer(
     isLoadingRoot,
     refreshTree,
     toggleFolder,
+    deleteItem,
+    moveItem,
+    importExternalFiles,
   };
 }

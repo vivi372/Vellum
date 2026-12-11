@@ -65,7 +65,7 @@ export function useSkillApproval(
       if (!sessionId || payload.sessionId !== sessionId) {
         return;
       }
-      setApprovals((prev) => prev.filter((item) => item.status !== "pending"));
+      setApprovals([]);
       setResolvingSkillIds({});
     },
     [sessionId]

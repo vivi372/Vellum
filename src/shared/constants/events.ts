@@ -7,6 +7,7 @@ export const TAURI_EVENTS = {
   CHAT_PREVIEW_TRIGGER: "chat:preview_trigger",
   CHAT_DONE: "chat:done",
   CHAT_ERROR: "chat:error",
+  SESSION_TITLE_UPDATED: "session:title_updated",
 } as const;
 
 /** 지원 모델 상수 */

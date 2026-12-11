@@ -2,7 +2,10 @@ import { invokeCommand } from "../../../shared/api/tauriClient";
 import type {
   CreateSessionPayload,
   DeleteSessionPayload,
+  DeleteWorkspaceItemPayload,
   GetWorkspaceTreePayload,
+  ImportWorkspaceFilesPayload,
+  MoveWorkspaceItemPayload,
   RenameSessionPayload,
   Session,
   SetSessionWorkspacePayload,
@@ -60,5 +63,37 @@ export async function getWorkspaceTree(
   return invokeCommand<WorkspaceTreeNode[]>("get_workspace_tree", {
     sessionId: payload.sessionId,
     subPath: payload.subPath,
+  });
+}
+
+/** 작업 폴더 내 파일 또는 폴더를 삭제합니다. */
+export async function deleteWorkspaceItem(
+  payload: DeleteWorkspaceItemPayload
+): Promise<void> {
+  return invokeCommand<void>("delete_workspace_item", {
+    sessionId: payload.sessionId ?? undefined,
+    targetPath: payload.targetPath,
+  });
+}
+
+/** 작업 폴더 내 파일 또는 폴더를 다른 폴더(또는 루트)로 이동합니다. */
+export async function moveWorkspaceItem(
+  payload: MoveWorkspaceItemPayload
+): Promise<string> {
+  return invokeCommand<string>("move_workspace_item", {
+    sessionId: payload.sessionId ?? undefined,
+    sourcePath: payload.sourcePath,
+    targetDirPath: payload.targetDirPath ?? undefined,
+  });
+}
+
+/** 외부 파일 탐색기에서 드롭한 파일/폴더를 작업 폴더로 복사해 가져옵니다. */
+export async function importWorkspaceFiles(
+  payload: ImportWorkspaceFilesPayload
+): Promise<string[]> {
+  return invokeCommand<string[]>("import_workspace_files", {
+    sessionId: payload.sessionId ?? undefined,
+    sourcePaths: payload.sourcePaths,
+    targetDirPath: payload.targetDirPath ?? undefined,
   });
 }

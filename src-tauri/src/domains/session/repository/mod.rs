@@ -379,3 +379,30 @@ pub fn update_session_title_if_default(
     );
     result
 }
+
+/// 세션 제목이 기대하는 임시 제목(`expected_title`)과 일치할 때만 AI 요약 제목으로 갱신합니다.
+pub fn update_session_title_if_matches(
+    conn: &Connection,
+    session_id: &str,
+    expected_title: &str,
+    new_title: &str,
+) -> Result<usize, AppError> {
+    let started = Instant::now();
+    let result = conn
+        .execute(
+            "UPDATE sessions SET title = ?3 WHERE id = ?1 AND title = ?2",
+            params![session_id, expected_title, new_title],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    tracing::info!(
+        target: "vellum::repository",
+        query = "UPDATE sessions SET title IF MATCHES",
+        session_id = %session_id,
+        new_title = %new_title,
+        elapsed_ms = elapsed_ms,
+        "AI 요약 세션 제목 갱신 완료"
+    );
+    result
+}

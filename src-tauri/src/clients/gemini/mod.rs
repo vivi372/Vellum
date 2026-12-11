@@ -411,3 +411,65 @@ where
         chunk_count,
     })
 }
+
+/// 비스트리밍 단문 생성(`generateContent`)으로 짧은 요약·제목 텍스트를 생성합니다.
+pub async fn generate_short_text(
+    api_key: &str,
+    model: &str,
+    prompt: &str,
+) -> Result<String, AppError> {
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    );
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(GEMINI_CONNECT_TIMEOUT_SECS))
+        .build()
+        .map_err(|e| AppError::ChatStreamInterrupted(format!("HTTP 클라이언트 생성 실패: {e}")))?;
+
+    let payload = serde_json::json!({
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{ "text": prompt }]
+            }
+        ],
+        "generationConfig": {
+            "maxOutputTokens": 64,
+            "temperature": 0.3
+        }
+    });
+
+    let resp = tokio::time::timeout(
+        Duration::from_secs(20),
+        client
+            .post(&url)
+            .header("x-goog-api-key", api_key)
+            .header("Content-Type", "application/json")
+            .json(&payload)
+            .send(),
+    )
+    .await
+    .map_err(|_| AppError::ChatStreamInterrupted("제목 요약 응답 대기 시간 초과".to_string()))?
+    .map_err(|e| AppError::ChatStreamInterrupted(format!("제목 요약 요청 실패: {e}")))?;
+
+    if !resp.status().is_success() {
+        return Err(AppError::ChatStreamInterrupted(format!(
+            "제목 요약 API 오류 (HTTP {})",
+            resp.status()
+        )));
+    }
+
+    let json_body: Value = resp
+        .json()
+        .await
+        .map_err(|e| AppError::ChatStreamInterrupted(format!("제목 요약 파싱 실패: {e}")))?;
+
+    let text = json_body
+        .pointer("/candidates/0/content/parts/0/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    Ok(text)
+}

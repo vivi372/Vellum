@@ -1009,6 +1009,9 @@ pub async fn send_chat_message(
                 return;
             }
 
+            let user_msg_content_for_title = user_msg_content.clone();
+            let final_text_for_title = final_text.clone();
+
             if !tool_logs.is_empty() || !final_text.trim().is_empty() || !captured_secrets.is_empty()
             {
                 let db_clone = db.clone();
@@ -1071,6 +1074,105 @@ pub async fn send_chat_message(
                     cached_content_token_count: last_cached_tokens,
                 },
             );
+
+            // 첫 질문 기반 임시 제목 상태인 경우 백그라운드에서 Hydrogen 모델로 15자 이내 핵심 제목 요약
+            if !final_text_for_title.trim().is_empty() {
+                let expected_auto_title =
+                    crate::domains::session::helper::derive_auto_session_title(&user_msg_content_for_title);
+                if expected_auto_title != "새 대화" {
+                    let db_for_title = db.clone();
+                    let sid_for_title = sid_for_task.clone();
+                    let api_key_for_title = api_key.clone();
+                    let app_for_title = app.clone();
+                    let user_excerpt: String = user_msg_content_for_title.chars().take(400).collect();
+                    let assistant_excerpt: String = final_text_for_title.chars().take(400).collect();
+                    tokio::spawn(async move {
+                        let db_check = db_for_title.clone();
+                        let sid_check = sid_for_title.clone();
+                        let expected_check = expected_auto_title.clone();
+                        let should_summarize = tokio::task::spawn_blocking(move || {
+                            let Ok(conn) = db_check.lock_conn() else {
+                                return false;
+                            };
+                            session_repository::get_session_by_id(&conn, &sid_check)
+                                .ok()
+                                .flatten()
+                                .map(|s| s.title == expected_check)
+                                .unwrap_or(false)
+                        })
+                        .await
+                        .unwrap_or(false);
+
+                        if !should_summarize {
+                            return;
+                        }
+
+                        let prompt = format!(
+                            "다음 대화를 15자 이내의 간결한 한국어 명사구 제목 하나로만 요약해 주세요. 따옴표, 마침표, 마크다운 기호 없이 제목 텍스트만 출력하세요.\n\n사용자: {user_excerpt}\n어시스턴트: {assistant_excerpt}"
+                        );
+                        let Ok(raw_summary) = gemini::generate_short_text(
+                            &api_key_for_title,
+                            store::DEFAULT_GEMINI_MODEL,
+                            &prompt,
+                        )
+                        .await
+                        else {
+                            return;
+                        };
+
+                        let cleaned: String = raw_summary
+                            .lines()
+                            .next()
+                            .unwrap_or_default()
+                            .trim()
+                            .trim_matches(|c| matches!(c, '"' | '\'' | '`' | '#' | '*'))
+                            .trim()
+                            .chars()
+                            .take(24)
+                            .collect();
+                        if cleaned.is_empty() || cleaned == expected_auto_title {
+                            return;
+                        }
+
+                        let db_update = db_for_title.clone();
+                        let sid_update = sid_for_title.clone();
+                        let expected_update = expected_auto_title.clone();
+                        let cleaned_update = cleaned.clone();
+                        let updated = tokio::task::spawn_blocking(move || {
+                            let Ok(mut conn) = db_update.lock_conn() else {
+                                return 0usize;
+                            };
+                            let Ok(tx) = conn.transaction() else {
+                                return 0usize;
+                            };
+                            let rows = session_repository::update_session_title_if_matches(
+                                &tx,
+                                &sid_update,
+                                &expected_update,
+                                &cleaned_update,
+                            )
+                            .unwrap_or(0);
+                            if rows > 0 {
+                                let _ = tx.commit();
+                            }
+                            rows
+                        })
+                        .await
+                        .unwrap_or(0);
+
+                        if updated > 0 {
+                            let _ = app_for_title.emit(
+                                "session:title_updated",
+                                serde_json::json!({
+                                    "sessionId": sid_for_title,
+                                    "title": cleaned,
+                                }),
+                            );
+                        }
+                    });
+                }
+            }
+
             tracing::info!(
                 target: "vellum::service",
                 session_id = %sid_for_task,
