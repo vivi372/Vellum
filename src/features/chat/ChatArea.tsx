@@ -7,6 +7,10 @@ import type {
   ChatToolStatusPayload,
 } from "./types/chat";
 import type {
+  InterviewAnswer,
+  InterviewCardItem,
+} from "./types/interview";
+import type {
   SkillApprovalItem,
   SkillMentionOption,
 } from "./types/skillApproval";
@@ -32,6 +36,8 @@ interface ChatAreaProps {
   resolvingApprovalIds: string[];
   pendingSkillApprovals?: SkillApprovalItem[];
   resolvingSkillIds?: Record<string, boolean>;
+  pendingInterviews?: InterviewCardItem[];
+  resolvingInterviewIds?: Record<string, boolean>;
   activeSkills?: SkillMentionOption[];
   chatInputRef: React.RefObject<ChatInputHandle | null>;
   onLoadOlder: (container: HTMLElement | null) => void;
@@ -41,6 +47,8 @@ interface ChatAreaProps {
   onRejectMcp: (requestId: string) => void;
   onApproveSkill?: (requestId: string) => void;
   onRejectSkill?: (requestId: string) => void;
+  onSubmitInterview?: (requestId: string, answers: InterviewAnswer[]) => void;
+  onSkipInterview?: (requestId: string) => void;
 }
 
 /**
@@ -65,6 +73,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   resolvingApprovalIds,
   pendingSkillApprovals = [],
   resolvingSkillIds = {},
+  pendingInterviews = [],
+  resolvingInterviewIds = {},
   activeSkills = [],
   chatInputRef,
   onLoadOlder,
@@ -74,6 +84,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onRejectMcp,
   onApproveSkill,
   onRejectSkill,
+  onSubmitInterview,
+  onSkipInterview,
 }) => {
   const handleSelectStarterPrompt = (prompt: string) => {
     void Promise.resolve(onSendMessage(prompt)).catch(() => undefined);
@@ -99,12 +111,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         resolvingApprovalIds={resolvingApprovalIds}
         pendingSkillApprovals={pendingSkillApprovals}
         resolvingSkillIds={resolvingSkillIds}
+        pendingInterviews={pendingInterviews}
+        resolvingInterviewIds={resolvingInterviewIds}
         onLoadOlder={onLoadOlder}
         onSelectStarterPrompt={handleSelectStarterPrompt}
         onApproveMcp={onApproveMcp}
         onRejectMcp={onRejectMcp}
         onApproveSkill={onApproveSkill}
         onRejectSkill={onRejectSkill}
+        onSubmitInterview={onSubmitInterview}
+        onSkipInterview={onSkipInterview}
       />
 
       <ChatInput

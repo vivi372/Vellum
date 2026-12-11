@@ -314,4 +314,233 @@ fn chat_events_and_errors_serialize_as_camel_case() {
         AppError::ChatStreamInterrupted("interrupted".to_string()).code(),
         "CHAT_TOAST_STREAM_INTERRUPTED"
     );
+    assert_eq!(
+        AppError::ChatInterviewNotFound("missing".to_string()).code(),
+        "CHAT_TOAST_INTERVIEW_NOT_FOUND"
+    );
+    assert_eq!(
+        AppError::ChatInterviewInvalid("invalid".to_string()).code(),
+        "CHAT_TOAST_INTERVIEW_INVALID"
+    );
+}
+
+#[tokio::test]
+async fn resolve_interview_validates_required_and_resolves_oneshot() {
+    use tokio::sync::oneshot;
+    use vellum_lib::domains::chat::helper::{
+        format_interview_summary_message, parse_interview_questions,
+    };
+    use vellum_lib::domains::chat::model::{
+        InterviewAnswer, InterviewQuestion, ResolveInterviewRequest,
+    };
+    use vellum_lib::domains::chat::service::resolve_interview;
+    use vellum_lib::shared::state::PendingInterview;
+
+    let db = DbPool::new_in_memory().expect("인메모리 DB 초기화");
+    let state = AppState::new(db);
+
+    // 1) 만료된 requestId 요청 시 CHAT_TOAST_INTERVIEW_NOT_FOUND
+    let not_found = resolve_interview(
+        &state,
+        ResolveInterviewRequest {
+            request_id: "missing-id".to_string(),
+            session_id: "s-1".to_string(),
+            submitted: false,
+            answers: vec![],
+        },
+    )
+    .await
+    .expect_err("존재하지 않는 requestId는 실패해야 합니다");
+    assert_eq!(not_found.code(), "CHAT_TOAST_INTERVIEW_NOT_FOUND");
+
+    // 2) 필수 질문 누락 시 CHAT_TOAST_INTERVIEW_INVALID (채널 유지)
+    let (tx, rx) = oneshot::channel::<ResolveInterviewRequest>();
+    {
+        let mut pending = state.interview_pending.lock().await;
+        pending.insert(
+            "req-1".to_string(),
+            PendingInterview {
+                session_id: "s-1".to_string(),
+                questions: vec![InterviewQuestion {
+                    id: "q1".to_string(),
+                    question: "대상 독자".to_string(),
+                    question_type: "single_choice".to_string(),
+                    options: Some(vec!["경영진".to_string()]),
+                    required: Some(true),
+                }],
+                sender: tx,
+            },
+        );
+    }
+
+    let invalid = resolve_interview(
+        &state,
+        ResolveInterviewRequest {
+            request_id: "req-1".to_string(),
+            session_id: "s-1".to_string(),
+            submitted: true,
+            answers: vec![],
+        },
+    )
+    .await
+    .expect_err("필수 질문 누락은 실패해야 합니다");
+    assert_eq!(invalid.code(), "CHAT_TOAST_INTERVIEW_INVALID");
+
+    // 3) 정상 제출 시 oneshot 전달 및 요약 포맷팅
+    resolve_interview(
+        &state,
+        ResolveInterviewRequest {
+            request_id: "req-1".to_string(),
+            session_id: "s-1".to_string(),
+            submitted: true,
+            answers: vec![InterviewAnswer {
+                question_id: "q1".to_string(),
+                question: "대상 독자".to_string(),
+                selected_options: Some(vec!["경영진".to_string()]),
+                text_answer: None,
+            }],
+        },
+    )
+    .await
+    .expect("정상 인터뷰 제출 성공");
+
+    let received = rx.await.expect("oneshot 응답 수신");
+    assert!(received.submitted);
+    let summary = format_interview_summary_message("방향 확인", &received.answers);
+    assert!(summary.contains("[인터뷰 응답] 방향 확인"));
+    assert!(summary.contains("- **대상 독자**: 경영진"));
+
+    let parsed = parse_interview_questions(&serde_json::json!({
+        "questions": [
+            {
+                "id": "q1",
+                "question": "형식?",
+                "type": "multi_choice",
+                "options": ["MD", "HTML"],
+                "required": true
+            },
+            {
+                "id": "q1",
+                "question": "중복 ID 질문?",
+                "type": "text",
+                "required": true
+            }
+        ]
+    }));
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0].question_type, "multi_choice");
+    assert_ne!(parsed[0].id, parsed[1].id);
+
+    // 4) 공백만 입력된 필수 응답 및 text 타입에 selected_options만 전달된 경우 차단
+    let (tx_val, _rx_val) = oneshot::channel::<ResolveInterviewRequest>();
+    {
+        let mut pending = state.interview_pending.lock().await;
+        pending.insert(
+            "req-val".to_string(),
+            PendingInterview {
+                session_id: "s-1".to_string(),
+                questions: vec![InterviewQuestion {
+                    id: "q-txt".to_string(),
+                    question: "자유 입력".to_string(),
+                    question_type: "text".to_string(),
+                    options: None,
+                    required: Some(true),
+                }],
+                sender: tx_val,
+            },
+        );
+    }
+    let blank_err = resolve_interview(
+        &state,
+        ResolveInterviewRequest {
+            request_id: "req-val".to_string(),
+            session_id: "s-1".to_string(),
+            submitted: true,
+            answers: vec![InterviewAnswer {
+                question_id: "q-txt".to_string(),
+                question: "자유 입력".to_string(),
+                selected_options: Some(vec!["무시될 선택값".to_string()]),
+                text_answer: Some("   ".to_string()),
+            }],
+        },
+    )
+    .await
+    .expect_err("text 타입 공백/선택값 전용 응답은 거부되어야 합니다");
+    assert_eq!(blank_err.code(), "CHAT_TOAST_INTERVIEW_INVALID");
+
+    // 5) 건너뛰기(submitted: false) 통과 및 동일 requestId 재호출 시 NOT_FOUND
+    resolve_interview(
+        &state,
+        ResolveInterviewRequest {
+            request_id: "req-val".to_string(),
+            session_id: "s-1".to_string(),
+            submitted: false,
+            answers: vec![],
+        },
+    )
+    .await
+    .expect("건너뛰기 성공");
+    let dup_err = resolve_interview(
+        &state,
+        ResolveInterviewRequest {
+            request_id: "req-val".to_string(),
+            session_id: "s-1".to_string(),
+            submitted: false,
+            answers: vec![],
+        },
+    )
+    .await
+    .expect_err("이미 처리된 requestId 재호출은 실패해야 합니다");
+    assert_eq!(dup_err.code(), "CHAT_TOAST_INTERVIEW_NOT_FOUND");
+
+    // 6) CancellationToken 취소 시 interview_pending 정리 및 role='user' 요약 메시지 다음 턴 컨텍스트 포함 확인
+    let (tx_cancel, _rx_cancel) = oneshot::channel::<ResolveInterviewRequest>();
+    state.interview_pending.lock().await.insert(
+        "req-cancel".to_string(),
+        PendingInterview {
+            session_id: "s-1".to_string(),
+            questions: vec![],
+            sender: tx_cancel,
+        },
+    );
+    let cancel_token = tokio_util::sync::CancellationToken::new();
+    let state_clone = state.clone();
+    let token_clone = cancel_token.clone();
+    let cancel_fut = tokio::spawn(async move {
+        tokio::select! {
+            biased;
+            _ = token_clone.cancelled() => {
+                state_clone.interview_pending.lock().await.remove("req-cancel");
+            }
+        }
+    });
+    cancel_token.cancel();
+    cancel_fut.await.expect("취소 태스크 종료");
+    assert!(!state.interview_pending.lock().await.contains_key("req-cancel"));
+
+    // role='user' 요약 메시지가 다음 턴 컨텍스트 조회에 포함되는지 확인
+    {
+        let conn = state.db.lock_conn().expect("DB 락");
+        conn.execute(
+            "INSERT INTO sessions (id, title, workspace_path, context_anchor_at, created_at, updated_at)
+             VALUES ('s-ctx', '인터뷰', NULL, NULL, 100, 100)",
+            [],
+        )
+        .expect("세션 삽입");
+        conn.execute(
+            "INSERT INTO messages (id, session_id, role, content, tool_meta, created_at)
+             VALUES ('m-int', 's-ctx', 'user', ?1, NULL, 200)",
+            [&summary],
+        )
+        .expect("인터뷰 요약 메시지 삽입");
+    }
+    let ctx = vellum_lib::domains::chat::service::save_user_message_and_load_context_with_limits(
+        &state.db,
+        "s-ctx",
+        "다음 질문",
+        20,
+        10,
+    )
+    .expect("컨텍스트 조회");
+    assert!(ctx.2.iter().any(|m| m.role == "user" && m.content.contains("[인터뷰 응답]")));
 }

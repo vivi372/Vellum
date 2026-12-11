@@ -11,8 +11,13 @@ import type {
   ChatMessage,
   ChatToolStatusPayload,
 } from "../types/chat";
+import type {
+  InterviewAnswer,
+  InterviewCardItem,
+} from "../types/interview";
 import type { SkillApprovalItem } from "../types/skillApproval";
 import { EditorialMarkdown } from "./EditorialMarkdown";
+import { InterviewCard } from "./InterviewCard";
 import { McpApprovalCard } from "./McpApprovalCard";
 import { SkillApprovalCard } from "./SkillApprovalCard";
 import { ToolStatusBadge } from "./ToolStatusBadge";
@@ -54,6 +59,7 @@ const TimelineMessageItem: React.FC<TimelineMessageItemProps> = ({
   const formattedTime = formatTimestamp(msg.createdAt);
 
   if (msg.role === "user") {
+    const isInterviewSummary = msg.content.startsWith("[인터뷰 응답]");
     return (
       <article className="mb-6 flex justify-end">
         <div className="max-w-[78%] rounded-xl border border-[var(--v-border)] bg-[var(--v-surface)] px-4 py-3">
@@ -65,9 +71,15 @@ const TimelineMessageItem: React.FC<TimelineMessageItemProps> = ({
               YOU
             </span>
           </div>
-          <div className="text-[15px] font-medium leading-[1.7] text-[var(--v-ink)] whitespace-pre-wrap text-left">
-            {msg.content}
-          </div>
+          {isInterviewSummary ? (
+            <div className="text-left">
+              <EditorialMarkdown content={msg.content} />
+            </div>
+          ) : (
+            <div className="text-[15px] font-medium leading-[1.7] text-[var(--v-ink)] whitespace-pre-wrap text-left">
+              {msg.content}
+            </div>
+          )}
         </div>
       </article>
     );
@@ -138,12 +150,16 @@ interface MessageTimelineProps {
   resolvingApprovalIds: string[];
   pendingSkillApprovals?: SkillApprovalItem[];
   resolvingSkillIds?: Record<string, boolean>;
+  pendingInterviews?: InterviewCardItem[];
+  resolvingInterviewIds?: Record<string, boolean>;
   onLoadOlder: (container: HTMLElement | null) => void;
   onSelectStarterPrompt: (prompt: string) => void;
   onApproveMcp: (requestId: string) => void;
   onRejectMcp: (requestId: string) => void;
   onApproveSkill?: (requestId: string) => void;
   onRejectSkill?: (requestId: string) => void;
+  onSubmitInterview?: (requestId: string, answers: InterviewAnswer[]) => void;
+  onSkipInterview?: (requestId: string) => void;
 }
 
 /**
@@ -167,12 +183,16 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
   resolvingApprovalIds,
   pendingSkillApprovals = [],
   resolvingSkillIds = {},
+  pendingInterviews = [],
+  resolvingInterviewIds = {},
   onLoadOlder,
   onSelectStarterPrompt,
   onApproveMcp,
   onRejectMcp,
   onApproveSkill = () => undefined,
   onRejectSkill = () => undefined,
+  onSubmitInterview = () => undefined,
+  onSkipInterview = () => undefined,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const prevSessionRef = useRef<string | null>(null);
@@ -188,12 +208,24 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
     const sessionChanged = prevSessionRef.current !== sessionId;
     const latestAppended = lastId !== null && prevLastMsgIdRef.current !== lastId;
 
-    if (sessionChanged || latestAppended || isStreaming) {
+    if (
+      sessionChanged ||
+      latestAppended ||
+      isStreaming ||
+      pendingInterviews.length > 0
+    ) {
       el.scrollTop = el.scrollHeight;
     }
     prevSessionRef.current = sessionId;
     prevLastMsgIdRef.current = lastId;
-  }, [sessionId, messages, isStreaming, streamingText, pendingApprovals.length]);
+  }, [
+    sessionId,
+    messages,
+    isStreaming,
+    streamingText,
+    pendingApprovals.length,
+    pendingInterviews.length,
+  ]);
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
@@ -213,12 +245,14 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
     isStreaming ||
     toolStatuses.length > 0 ||
     pendingApprovals.length > 0 ||
-    pendingSkillApprovals.length > 0;
+    pendingSkillApprovals.length > 0 ||
+    pendingInterviews.length > 0;
   const showActiveTurn =
     isStreaming ||
     toolStatuses.length > 0 ||
     pendingApprovals.length > 0 ||
-    pendingSkillApprovals.length > 0;
+    pendingSkillApprovals.length > 0 ||
+    pendingInterviews.length > 0;
   const loadMoreLabel = isLoadingMore
     ? "LOADING..."
     : "↑ 이전 대화 기록 불러오기";
@@ -369,6 +403,17 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
                         resolving={Boolean(resolvingSkillIds[skillApproval.id])}
                         onApprove={onApproveSkill}
                         onReject={onRejectSkill}
+                      />
+                    </div>
+                  ))}
+
+                  {pendingInterviews.map((interview) => (
+                    <div key={interview.id} className="max-w-[68ch]">
+                      <InterviewCard
+                        interview={interview}
+                        resolving={Boolean(resolvingInterviewIds[interview.id])}
+                        onSubmit={onSubmitInterview}
+                        onSkip={onSkipInterview}
                       />
                     </div>
                   ))}

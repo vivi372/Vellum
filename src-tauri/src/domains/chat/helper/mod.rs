@@ -112,3 +112,90 @@ pub fn compute_next_context_anchor(
     }
     Some(history[trim_block_m].created_at)
 }
+
+/// `ask_user_interview` 도구 인자에서 질문 목록을 파싱·정규화합니다 (중복 ID 고유화 포함).
+pub fn parse_interview_questions(args: &Value) -> Vec<crate::domains::chat::model::InterviewQuestion> {
+    let Some(raw_arr) = args.get("questions").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut seen_ids = std::collections::HashSet::new();
+    raw_arr
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            let question = item.get("question").and_then(|v| v.as_str())?.trim().to_string();
+            if question.is_empty() {
+                return None;
+            }
+            let base_id = item
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("q_{}", idx + 1));
+            let id = if seen_ids.insert(base_id.clone()) {
+                base_id
+            } else {
+                let mut suffix = idx + 1;
+                let mut candidate = format!("{base_id}_{suffix}");
+                while !seen_ids.insert(candidate.clone()) {
+                    suffix += 1;
+                    candidate = format!("{base_id}_{suffix}");
+                }
+                candidate
+            };
+            let q_type = match item.get("type").and_then(|v| v.as_str()) {
+                Some("single_choice") => "single_choice",
+                Some("multi_choice") => "multi_choice",
+                _ => "text",
+            }
+            .to_string();
+            let options = item.get("options").and_then(|v| v.as_array()).map(|arr| {
+                arr.iter()
+                    .filter_map(|o| o.as_str().map(str::trim))
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            });
+            let required = item.get("required").and_then(|v| v.as_bool());
+            Some(crate::domains::chat::model::InterviewQuestion {
+                id,
+                question,
+                question_type: q_type,
+                options,
+                required,
+            })
+        })
+        .collect()
+}
+
+/// 제출된 인터뷰 응답을 다음 턴 컨텍스트 기억용 `[인터뷰 응답]` 마크다운 요약으로 포맷팅합니다.
+pub fn format_interview_summary_message(
+    title: &str,
+    answers: &[crate::domains::chat::model::InterviewAnswer],
+) -> String {
+    let mut lines = vec![format!("[인터뷰 응답] {}", title.trim())];
+    for ans in answers {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(opts) = &ans.selected_options {
+            let cleaned: Vec<&str> = opts.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+            if !cleaned.is_empty() {
+                parts.push(cleaned.join(", "));
+            }
+        }
+        if let Some(txt) = &ans.text_answer {
+            let trimmed = txt.trim();
+            if !trimmed.is_empty() {
+                parts.push(trimmed.to_string());
+            }
+        }
+        let value_text = if parts.is_empty() {
+            "(미응답)".to_string()
+        } else {
+            parts.join(" / ")
+        };
+        lines.push(format!("- **{}**: {}", ans.question.trim(), value_text));
+    }
+    lines.join("\n")
+}

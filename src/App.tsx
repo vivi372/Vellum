@@ -7,6 +7,7 @@ import {
   type ChatInputHandle,
   type ChatToolStatusPayload,
   useChatStream,
+  useInterview,
   useMcpApproval,
   useMessagePagination,
   useSkillApproval,
@@ -312,6 +313,13 @@ function App() {
     reject: rejectMcp,
   } = useMcpApproval(activeSessionId);
 
+  const {
+    pendingInterviews,
+    resolvingInterviewIds,
+    submitInterview,
+    skipInterview,
+  } = useInterview(activeSessionId);
+
   // AI가 write_file / edit_file 완료 시 작업 폴더 탐색기를, save_skill 완료 시 스킬 목록을 갱신
   const handleToolStatusForExplorer = useCallback(
     (payload: ChatToolStatusPayload) => {
@@ -513,6 +521,8 @@ function App() {
             resolvingApprovalIds={resolvingIds}
             pendingSkillApprovals={pendingSkillApprovals}
             resolvingSkillIds={resolvingSkillIds}
+            pendingInterviews={pendingInterviews}
+            resolvingInterviewIds={resolvingInterviewIds}
             activeSkills={activeSkillOptions}
             chatInputRef={chatInputRef}
             onLoadOlder={(el) => runSafely(loadOlderMessages(el))}
@@ -522,6 +532,10 @@ function App() {
             onRejectMcp={(id) => runSafely(rejectMcp(id))}
             onApproveSkill={(id) => runSafely(approveSkill(id))}
             onRejectSkill={(id) => runSafely(rejectSkill(id))}
+            onSubmitInterview={(id, answers) =>
+              runSafely(submitInterview(id, answers))
+            }
+            onSkipInterview={(id) => runSafely(skipInterview(id))}
           />
 
           {previewOpen && (

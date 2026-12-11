@@ -309,7 +309,7 @@ async fn test_unit5_boundary_cases_system_prompt_path_guard_and_mcp_rejection() 
     let state = AppState::new(db);
     assert!(state.tool_cache.lock().await.is_empty());
     let rebuilt = rebuild_sorted_tool_cache(&state).await;
-    assert_eq!(rebuilt.len(), 13);
+    assert_eq!(rebuilt.len(), 14);
 
     // 4) oneshot 거절(false) 및 중복 request_id 호출 시 정리 검증
     let (tx, rx) = oneshot::channel::<bool>();

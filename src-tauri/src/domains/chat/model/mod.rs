@@ -83,3 +83,50 @@ pub struct ToolMetaEntry {
     pub success: bool,
     pub output: Value,
 }
+
+/// 사용자 인터뷰 단일 질문 항목 (`single_choice` | `multi_choice` | `text`)
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InterviewQuestion {
+    pub id: String,
+    pub question: String,
+    #[serde(rename = "type")]
+    pub question_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+}
+
+/// 사용자가 제출한 단일 인터뷰 답변 항목
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InterviewAnswer {
+    pub question_id: String,
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_options: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_answer: Option<String>,
+}
+
+/// `chat:interview_request` Tauri 이벤트 페이로드
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatInterviewRequestPayload {
+    pub request_id: String,
+    pub session_id: String,
+    pub title: String,
+    pub questions: Vec<InterviewQuestion>,
+}
+
+/// `resolve_interview` Tauri IPC 요청 페이로드
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveInterviewRequest {
+    pub request_id: String,
+    pub session_id: String,
+    pub submitted: bool,
+    #[serde(default)]
+    pub answers: Vec<InterviewAnswer>,
+}

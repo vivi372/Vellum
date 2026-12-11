@@ -8,12 +8,14 @@ use tracing::Instrument;
 
 use crate::clients::gemini;
 use crate::domains::chat::helper::{
-    build_gemini_payload_with_contents, compute_next_context_anchor, history_to_gemini_contents,
-    mask_message_sensitive, mask_secrets_with_values,
+    build_gemini_payload_with_contents, compute_next_context_anchor,
+    format_interview_summary_message, history_to_gemini_contents, mask_message_sensitive,
+    mask_secrets_with_values, parse_interview_questions,
 };
 use crate::domains::chat::model::{
-    ChatChunkEvent, ChatDoneEvent, ChatErrorEvent, ChatMessage, ChatPreviewTriggerEvent,
-    ChatToolStatusEvent, GetMessagesResponse, ToolMetaEntry,
+    ChatChunkEvent, ChatDoneEvent, ChatErrorEvent, ChatInterviewRequestPayload, ChatMessage,
+    ChatPreviewTriggerEvent, ChatToolStatusEvent, GetMessagesResponse, InterviewQuestion,
+    ResolveInterviewRequest, ToolMetaEntry,
 };
 use crate::domains::chat::repository;
 use crate::domains::mcp::service::{self as mcp_service, McpApprovalOutcome};
@@ -25,7 +27,7 @@ use crate::domains::skill::service as skill_service;
 use crate::domains::tool::service as tool_service;
 use crate::shared::db::DbPool;
 use crate::shared::error::AppError;
-use crate::shared::state::{ActiveChatStream, AppState};
+use crate::shared::state::{ActiveChatStream, AppState, PendingInterview};
 use crate::shared::store;
 use crate::shared::utils::{
     extract_and_mask_secrets, mask_env_in_text, new_id, now_millis, restore_secret_placeholders,
@@ -749,6 +751,169 @@ pub async fn send_chat_message(
                                 }));
                             }
                         }
+                    } else if fc.name == "ask_user_interview" {
+                        let interview_title = fc
+                            .args
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("작업 방향 확인")
+                            .to_string();
+                        let questions = parse_interview_questions(&fc.args);
+                        match request_and_wait_interview(
+                            &app,
+                            &state_for_task,
+                            &sid_for_task,
+                            &interview_title,
+                            questions,
+                            &cancel_token,
+                        )
+                        .await
+                        {
+                            Ok(response_req) => {
+                                if response_req.submitted {
+                                    if cancel_token.is_cancelled() {
+                                        loop_error = Some(AppError::ChatStreamInterrupted(
+                                            "사용자에 의해 중단되었습니다.".to_string(),
+                                        ));
+                                        break;
+                                    }
+                                    let raw_summary = format_interview_summary_message(
+                                        &interview_title,
+                                        &response_req.answers,
+                                    );
+                                    let masked_summary =
+                                        mask_secrets_with_values(&raw_summary, &captured_secrets);
+                                    let db_save_ans = db.clone();
+                                    let sid_ans = sid_for_task.clone();
+                                    let summary_for_db = masked_summary.clone();
+                                    let ans_span = tracing::Span::current();
+                                    let save_ans_res = tokio::task::spawn_blocking(move || {
+                                        let _guard = ans_span.enter();
+                                        let mut conn = db_save_ans.lock_conn()?;
+                                        let tx = conn.transaction()?;
+                                        let now = now_millis();
+                                        let user_summary_msg = ChatMessage {
+                                            id: new_id(),
+                                            session_id: sid_ans.clone(),
+                                            role: "user".to_string(),
+                                            content: summary_for_db,
+                                            tool_meta: None,
+                                            created_at: now,
+                                        };
+                                        repository::insert_message(&tx, &user_summary_msg)?;
+                                        repository::touch_session_updated_at(&tx, &sid_ans, now)?;
+                                        tx.commit()?;
+                                        Ok::<(), AppError>(())
+                                    })
+                                    .await;
+
+                                    match save_ans_res {
+                                        Ok(Ok(())) => {}
+                                        Ok(Err(err)) => {
+                                            tracing::error!(
+                                                target: "vellum::service",
+                                                session_id = %sid_for_task,
+                                                error_code = %err.code(),
+                                                "인터뷰 요약 메시지 SQLite 저장 실패: {err}"
+                                            );
+                                        }
+                                        Err(join_err) => {
+                                            tracing::error!(
+                                                target: "vellum::service",
+                                                session_id = %sid_for_task,
+                                                "인터뷰 요약 메시지 저장 스레드 오류: {join_err}"
+                                            );
+                                        }
+                                    }
+
+                                    let out = json!({
+                                        "submitted": true,
+                                        "answers": response_req.answers
+                                    });
+                                    let _ = app.emit(
+                                        "chat:tool_status",
+                                        ChatToolStatusEvent {
+                                            session_id: sid_for_task.clone(),
+                                            tool_name: fc.name.clone(),
+                                            status: "completed".to_string(),
+                                            summary: Some(format!(
+                                                "{} ({}개 응답 제출)",
+                                                interview_title,
+                                                response_req.answers.len()
+                                            )),
+                                        },
+                                    );
+                                    tool_logs.push(ToolMetaEntry {
+                                        tool_name: fc.name.clone(),
+                                        args: fc.args.clone(),
+                                        success: true,
+                                        output: out.clone(),
+                                    });
+                                    response_parts.push(json!({
+                                        "functionResponse": {
+                                            "name": fc.name,
+                                            "response": out
+                                        }
+                                    }));
+                                } else {
+                                    let out = json!({
+                                        "submitted": false,
+                                        "reason": "사용자가 인터뷰를 건너뛰었습니다"
+                                    });
+                                    let _ = app.emit(
+                                        "chat:tool_status",
+                                        ChatToolStatusEvent {
+                                            session_id: sid_for_task.clone(),
+                                            tool_name: fc.name.clone(),
+                                            status: "completed".to_string(),
+                                            summary: Some("사용자가 인터뷰를 건너뛰었습니다.".to_string()),
+                                        },
+                                    );
+                                    tool_logs.push(ToolMetaEntry {
+                                        tool_name: fc.name.clone(),
+                                        args: fc.args.clone(),
+                                        success: true,
+                                        output: out.clone(),
+                                    });
+                                    response_parts.push(json!({
+                                        "functionResponse": {
+                                            "name": fc.name,
+                                            "response": out
+                                        }
+                                    }));
+                                }
+                            }
+                            Err(err) => {
+                                if cancel_token.is_cancelled() {
+                                    loop_error = Some(err);
+                                    break;
+                                }
+                                let out = json!({ "error": err.to_string() });
+                                let _ = app.emit(
+                                    "chat:tool_status",
+                                    ChatToolStatusEvent {
+                                        session_id: sid_for_task.clone(),
+                                        tool_name: fc.name.clone(),
+                                        status: "failed".to_string(),
+                                        summary: Some(err.to_string()),
+                                    },
+                                );
+                                tool_logs.push(ToolMetaEntry {
+                                    tool_name: fc.name.clone(),
+                                    args: fc.args.clone(),
+                                    success: false,
+                                    output: out.clone(),
+                                });
+                                response_parts.push(json!({
+                                    "functionResponse": {
+                                        "name": fc.name,
+                                        "response": out
+                                    }
+                                }));
+                            }
+                        }
                     } else if fc.name == "save_skill" {
                         let skill_name = fc
                             .args
@@ -1235,4 +1400,219 @@ pub async fn abort_chat(state: &AppState, session_id: &str) -> Result<(), AppErr
         "abort_chat 처리 완료"
     );
     Ok(())
+}
+
+/// `chat:interview_request` 이벤트를 발행하고 `tokio::sync::oneshot`으로 사용자 인터뷰 응답을 대기합니다.
+#[tracing::instrument(skip(app, state, cancel_token, questions), fields(session_id = %session_id, title = %title, question_count = questions.len()))]
+pub async fn request_and_wait_interview(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: &str,
+    title: &str,
+    questions: Vec<InterviewQuestion>,
+    cancel_token: &CancellationToken,
+) -> Result<ResolveInterviewRequest, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %session_id,
+        title = %title,
+        question_count = questions.len(),
+        "request_and_wait_interview 서비스 시작"
+    );
+
+    if questions.is_empty() {
+        let err = AppError::ChatInterviewInvalid("인터뷰 질문 목록이 비어 있습니다.".to_string());
+        tracing::error!(
+            target: "vellum::service",
+            session_id = %session_id,
+            error_code = %err.code(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "request_and_wait_interview 실패: {err}"
+        );
+        return Err(err);
+    }
+
+    let request_id = new_id();
+    let (tx, rx) = tokio::sync::oneshot::channel::<ResolveInterviewRequest>();
+    {
+        let mut pending = state.interview_pending.lock().await;
+        pending.insert(
+            request_id.clone(),
+            PendingInterview {
+                session_id: session_id.to_string(),
+                questions: questions.clone(),
+                sender: tx,
+            },
+        );
+    }
+
+    let payload = ChatInterviewRequestPayload {
+        request_id: request_id.clone(),
+        session_id: session_id.to_string(),
+        title: title.to_string(),
+        questions,
+    };
+
+    if let Err(err) = app.emit("chat:interview_request", payload) {
+        let mut pending = state.interview_pending.lock().await;
+        pending.remove(&request_id);
+        let wrapped = AppError::InternalFailed(format!("인터뷰 요청 이벤트 발행 실패: {err}"));
+        tracing::error!(
+            target: "vellum::service",
+            session_id = %session_id,
+            request_id = %request_id,
+            error_code = %wrapped.code(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "request_and_wait_interview 이벤트 발행 실패: {wrapped}"
+        );
+        return Err(wrapped);
+    }
+
+    tokio::select! {
+        biased;
+        _ = cancel_token.cancelled() => {
+            let mut pending = state.interview_pending.lock().await;
+            pending.remove(&request_id);
+            tracing::info!(
+                target: "vellum::service",
+                session_id = %session_id,
+                request_id = %request_id,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "인터뷰 대기 중 중단됨"
+            );
+            Err(AppError::ChatStreamInterrupted("사용자에 의해 중단되었습니다.".to_string()))
+        }
+        res = rx => {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            match res {
+                Ok(ans) => {
+                    tracing::info!(
+                        target: "vellum::service",
+                        session_id = %session_id,
+                        request_id = %request_id,
+                        submitted = ans.submitted,
+                        answer_count = ans.answers.len(),
+                        elapsed_ms = elapsed_ms,
+                        "request_and_wait_interview 응답 수신 완료"
+                    );
+                    Ok(ans)
+                }
+                Err(_) => {
+                    let err = AppError::ChatInterviewNotFound(request_id.clone());
+                    tracing::error!(
+                        target: "vellum::service",
+                        session_id = %session_id,
+                        request_id = %request_id,
+                        error_code = %err.code(),
+                        elapsed_ms = elapsed_ms,
+                        "request_and_wait_interview 채널 종료 실패: {err}"
+                    );
+                    Err(err)
+                }
+            }
+        }
+    }
+}
+
+/// 사용자가 제출하거나 건너뛴 인터뷰 응답을 검증한 뒤 대기 중인 `oneshot` 채널로 전달합니다.
+#[tracing::instrument(skip(state, request), fields(request_id = %request.request_id, session_id = %request.session_id, submitted = request.submitted, answer_count = request.answers.len()))]
+pub async fn resolve_interview(
+    state: &AppState,
+    request: ResolveInterviewRequest,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let trimmed_req_id = request.request_id.trim().to_string();
+    let submitted = request.submitted;
+    let answer_count = request.answers.len();
+
+    tracing::info!(
+        target: "vellum::service",
+        request_id = %trimmed_req_id,
+        session_id = %request.session_id,
+        submitted = submitted,
+        answer_count = answer_count,
+        "resolve_interview 서비스 시작"
+    );
+
+    let result = (async {
+        if trimmed_req_id.is_empty() {
+            return Err(AppError::ChatInterviewNotFound("빈 요청 ID".to_string()));
+        }
+
+        let pending_entry = {
+            let mut pending = state.interview_pending.lock().await;
+            let Some(entry) = pending.get(&trimmed_req_id) else {
+                return Err(AppError::ChatInterviewNotFound(trimmed_req_id.clone()));
+            };
+            if entry.session_id != request.session_id {
+                return Err(AppError::ChatInterviewNotFound(trimmed_req_id.clone()));
+            }
+
+            if request.submitted {
+                for q in &entry.questions {
+                    if q.required == Some(true) {
+                        let matched = request
+                            .answers
+                            .iter()
+                            .find(|a| a.question_id == q.id);
+                        let has_selected = matched
+                            .and_then(|a| a.selected_options.as_ref())
+                            .map(|opts| opts.iter().any(|s| !s.trim().is_empty()))
+                            .unwrap_or(false);
+                        let has_text = matched
+                            .and_then(|a| a.text_answer.as_ref())
+                            .map(|t| !t.trim().is_empty())
+                            .unwrap_or(false);
+                        let answered = if q.question_type == "text" {
+                            has_text
+                        } else {
+                            has_selected || has_text
+                        };
+                        if !answered {
+                            return Err(AppError::ChatInterviewInvalid(format!(
+                                "필수 질문({})에 응답해 주세요.",
+                                q.question
+                            )));
+                        }
+                    }
+                }
+            }
+
+            pending.remove(&trimmed_req_id)
+        };
+
+        let Some(entry) = pending_entry else {
+            return Err(AppError::ChatInterviewNotFound(trimmed_req_id.clone()));
+        };
+
+        entry
+            .sender
+            .send(request)
+            .map_err(|_| AppError::ChatInterviewNotFound(trimmed_req_id.clone()))?;
+        Ok(())
+    })
+    .await;
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(()) => tracing::info!(
+            target: "vellum::service",
+            request_id = %trimmed_req_id,
+            submitted = submitted,
+            answer_count = answer_count,
+            result = "()",
+            elapsed_ms = elapsed_ms,
+            "resolve_interview 서비스 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::service",
+            request_id = %trimmed_req_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "resolve_interview 서비스 실패: {err}"
+        ),
+    }
+
+    result
 }

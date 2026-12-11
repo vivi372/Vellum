@@ -6,6 +6,7 @@ use tokio::sync::{Mutex, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::clients::mcp_stdio::{McpRawTool, McpStdioClient};
+use crate::domains::chat::model::{InterviewQuestion, ResolveInterviewRequest};
 use crate::shared::db::DbPool;
 
 /// 활성 채팅 스트림의 실행 식별자 및 취소 토큰
@@ -22,6 +23,13 @@ pub struct ActiveMcpServer {
     pub tools: Vec<McpRawTool>,
 }
 
+/// 사용자 인터뷰 응답 대기(`oneshot`) 항목
+pub struct PendingInterview {
+    pub session_id: String,
+    pub questions: Vec<InterviewQuestion>,
+    pub sender: oneshot::Sender<ResolveInterviewRequest>,
+}
+
 /// 애플리케이션 전역 공유 상태 (`AppState`)
 #[derive(Clone)]
 pub struct AppState {
@@ -29,6 +37,7 @@ pub struct AppState {
     pub cancellation_tokens: Arc<Mutex<HashMap<String, ActiveChatStream>>>,
     pub mcp_approvals: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
     pub skill_approvals: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
+    pub interview_pending: Arc<Mutex<HashMap<String, PendingInterview>>>,
     pub active_workspaces: Arc<Mutex<HashMap<String, String>>>,
     pub last_active_session_id: Arc<Mutex<Option<String>>>,
     pub mcp_servers: Arc<Mutex<HashMap<String, ActiveMcpServer>>>,
@@ -43,6 +52,7 @@ impl AppState {
             cancellation_tokens: Arc::new(Mutex::new(HashMap::new())),
             mcp_approvals: Arc::new(Mutex::new(HashMap::new())),
             skill_approvals: Arc::new(Mutex::new(HashMap::new())),
+            interview_pending: Arc::new(Mutex::new(HashMap::new())),
             active_workspaces: Arc::new(Mutex::new(HashMap::new())),
             last_active_session_id: Arc::new(Mutex::new(None)),
             mcp_servers: Arc::new(Mutex::new(HashMap::new())),

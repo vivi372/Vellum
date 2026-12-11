@@ -839,9 +839,44 @@ pub async fn read_preview_file_with_app(
     result
 }
 
-/// 앱 내장 기본 도구 10종 스키마를 반환합니다 (`web_search`는 Tavily 키 유무와 무관하게 고정 포함).
+/// 앱 내장 기본 도구 14종 스키마를 반환합니다 (`web_search`는 Tavily 키 유무와 무관하게 고정 포함).
 pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
     vec![
+        ToolDefinition {
+            name: "ask_user_interview".to_string(),
+            description: "모호한 요구사항이나 작업 방향(형식, 대상, 범위 등)을 확정하기 위해 사용자에게 구조화된 질문 카드를 제시하고 응답을 기다립니다.".to_string(),
+            parameters: json!({
+                "type": "OBJECT",
+                "properties": {
+                    "title": {
+                        "type": "STRING",
+                        "description": "인터뷰 카드 상단에 표시할 짧은 제목 (예: 보고서 작성 방향 확인)"
+                    },
+                    "questions": {
+                        "type": "ARRAY",
+                        "description": "사용자에게 제시할 질문 목록 (1~4개 권장)",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "id": { "type": "STRING" },
+                                "question": { "type": "STRING" },
+                                "type": {
+                                    "type": "STRING",
+                                    "enum": ["single_choice", "multi_choice", "text"]
+                                },
+                                "options": {
+                                    "type": "ARRAY",
+                                    "items": { "type": "STRING" }
+                                },
+                                "required": { "type": "BOOLEAN" }
+                            },
+                            "required": ["id", "question", "type"]
+                        }
+                    }
+                },
+                "required": ["title", "questions"]
+            }),
+        },
         ToolDefinition {
             name: "edit_file".to_string(),
             description: "기존 파일의 특정 문자열 구간을 부분 수정합니다. .md/.html 수정 시 프리뷰를 갱신합니다.".to_string(),

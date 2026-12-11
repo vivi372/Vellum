@@ -3,7 +3,7 @@ use std::time::Instant;
 use tauri::{AppHandle, State};
 use tracing::Instrument;
 
-use crate::domains::chat::model::GetMessagesResponse;
+use crate::domains::chat::model::{GetMessagesResponse, ResolveInterviewRequest};
 use crate::domains::chat::service;
 use crate::shared::error::AppError;
 use crate::shared::state::AppState;
@@ -184,6 +184,60 @@ pub async fn get_messages(
                 error_code = %err.code(),
                 elapsed_ms = elapsed_ms,
                 "get_messages 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 사용자 인터뷰 카드 응답(제출/건너뛰기)을 백엔드 대기 채널에 전달하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn resolve_interview(
+    state: State<'_, AppState>,
+    request: ResolveInterviewRequest,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_resolve_interview",
+        trace_id = %tid,
+        request_id = %request.request_id,
+        session_id = %request.session_id,
+        submitted = request.submitted
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            request_id = %request.request_id,
+            session_id = %request.session_id,
+            submitted = request.submitted,
+            "resolve_interview 진입"
+        );
+
+        let result = service::resolve_interview(&state, request).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(()) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                result = "()",
+                elapsed_ms = elapsed_ms,
+                "resolve_interview 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "resolve_interview 실패: {err}"
             ),
         }
         result
