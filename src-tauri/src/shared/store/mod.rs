@@ -17,6 +17,7 @@ pub const KEY_MAX_TOOL_LOOP_COUNT: &str = "max_tool_loop_count";
 pub const KEY_CONTEXT_LIMIT_N: &str = "context_limit_n";
 pub const KEY_CONTEXT_TRIM_BLOCK_M: &str = "context_trim_block_m";
 pub const KEY_MCP_SERVERS: &str = "mcp_servers";
+pub const KEY_DISABLED_SKILLS: &str = "disabled_skills";
 
 /// 표시용 모델 이름 상수
 pub const MODEL_DISPLAY_HYDROGEN: &str = "Gemini 4 Hydrogen";

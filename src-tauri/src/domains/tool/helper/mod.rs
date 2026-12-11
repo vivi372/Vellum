@@ -5,12 +5,49 @@ use crate::shared::error::AppError;
 /// 탐색기 및 `list_files`에서 기본적으로 숨기는 시스템/빌드 디렉토리 목록
 const IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target", ".next", "dist"];
 
-/// 탐색기/프리뷰 대상 문서 확장자(`.md`, `.html`)인지 판별합니다.
+/// 프리뷰 CSV 안전 용량 상한 (2MB)
+pub const PREVIEW_CSV_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+/// 탐색기/프리뷰 대상 문서 확장자(`.md`, `.html`, `.csv`)인지 판별합니다.
 pub fn is_previewable_doc_ext(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "html"))
+        .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "html" | "csv"))
         .unwrap_or(false)
+}
+
+/// `.csv` 확장자 여부를 판별합니다.
+pub fn is_csv_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("csv"))
+        .unwrap_or(false)
+}
+
+/// CSV 바이트를 UTF-8 우선 디코딩하고 실패 시 EUC-KR(CP949)로 폴백 디코딩합니다.
+/// 용량 상한으로 절단된 경우 디코딩 전 바이트 단계에서 마지막 줄 경계(또는 유효 UTF-8 경계)까지 잘라 행·문자 깨짐을 방지합니다.
+pub fn decode_csv_bytes(bytes: &[u8], was_truncated: bool) -> String {
+    let slice = if was_truncated {
+        if let Some(last_nl) = bytes.iter().rposition(|&b| b == b'\n') {
+            &bytes[..last_nl]
+        } else {
+            match std::str::from_utf8(bytes) {
+                Ok(_) => bytes,
+                Err(err) if err.error_len().is_none() => &bytes[..err.valid_up_to()],
+                Err(_) => bytes,
+            }
+        }
+    } else {
+        bytes
+    };
+
+    match std::str::from_utf8(slice) {
+        Ok(valid) => valid.to_string(),
+        Err(_) => {
+            let (decoded, _, _) = encoding_rs::EUC_KR.decode(slice);
+            decoded.into_owned()
+        }
+    }
 }
 
 /// 파일/폴더명이 기본 제외 디렉토리에 해당하는지 판별합니다.
@@ -148,6 +185,28 @@ pub fn is_inside_html_reference_dir(target: &Path, resource_dir: Option<&Path>) 
     };
     let normalized_target = strip_windows_verbatim(&lexical_normalize(target));
     normalized_target.starts_with(&ref_dir)
+}
+
+/// 대상 경로가 전역 스킬 격리 폴더(`references/skills/`) 내부에 속하는지 확인합니다.
+pub fn is_inside_skills_dir(target: &Path, resource_dir: Option<&Path>) -> bool {
+    let normalized_target = strip_windows_verbatim(&lexical_normalize(target));
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(manifest_parent) = Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
+        candidates.push(manifest_parent.join("references").join("skills"));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("references").join("skills"));
+    }
+    if let Some(res_dir) = resource_dir {
+        candidates.push(res_dir.join("references").join("skills"));
+    }
+    candidates.into_iter().any(|dir| {
+        let base = dir
+            .canonicalize()
+            .map(|p| strip_windows_verbatim(&p))
+            .unwrap_or_else(|_| strip_windows_verbatim(&lexical_normalize(&dir)));
+        normalized_target.starts_with(&base)
+    })
 }
 
 /// HTML 레퍼런스 폴더(`references/html/`) 경로를 탐색합니다 (`current_dir`/프로젝트 루트 우선 → `resource_dir` 폴백).

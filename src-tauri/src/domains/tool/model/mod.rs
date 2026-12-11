@@ -30,6 +30,8 @@ pub struct PreviewTriggerData {
     pub file_name: String,
     pub content: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<PreviewHighlight>,
 }
 
@@ -50,4 +52,6 @@ pub struct ReadPreviewFileResponse {
     pub path: String,
     pub file_name: String,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<bool>,
 }

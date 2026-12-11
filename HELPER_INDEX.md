@@ -46,3 +46,6 @@
 | `src/features/preview/helpers/htmlHighlightHelper.ts` | `injectHtmlHighlightScript`, `postHighlightToIframe` | 원본 `.html` 파일 수정 없이 샌드박스 `iframe`에 하이라이트 스크립트 주입 및 `postMessage` 전송 시 |
 | `src/features/preview/helpers/markdownHighlightHelper.ts` | `splitLineByQuery`, `buildMarkdownHighlightLines` | `.md` 프리뷰 하이라이트 라인 매칭, 최초 매치 계산 및 키워드 분할 시 (MarkdownViewer) |
 | `src/features/settings/helpers/settingsValidationHelper.ts` | `validateSettingsDraft` | 설정 모달 저장 전 N/M 및 도구 반복 상한 경계값 검증 시 (SettingsModal) |
+| `src/features/settings/helpers/skillValidationHelper.ts` | `sanitizeSkillNameInput`, `validateSkillForm` | 스킬 ID 정규화 및 작성/편집 폼 유효성 검증 시 (SkillManagementTab) |
+| `src/features/preview/helpers/csvPreviewHelper.ts` | `parseCsvContent`, `filterAndSortCsvRows`, `computeCsvHighlightMatches` | RFC-4180 CSV 파싱, 필터/정렬, 1,000행 페이지네이션 및 하이라이트 페이지 계산 시 (CsvViewer) |
+| `src/features/chat/helpers/skillMentionHelper.ts` | `detectMentionAtCaret`, `filterMentionSkills`, `applySkillMentionSelection` | 채팅 입력창 `@스킬명` 멘션 트리거 감지, 활성 스킬 필터링 및 선택 치환 시 (useSkillMention) |

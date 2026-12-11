@@ -9,6 +9,7 @@ import {
   useChatStream,
   useMcpApproval,
   useMessagePagination,
+  useSkillApproval,
 } from "./features/chat";
 import { PreviewPanel, usePreviewTabs } from "./features/preview";
 import {
@@ -23,6 +24,7 @@ import {
   SettingsModal,
   useExternalMcp,
   useSettings,
+  useSkills,
 } from "./features/settings";
 import { registerErrorNotifier } from "./shared/api/tauriClient";
 import { ErrorModal, ToastBanner } from "./shared/components";
@@ -96,6 +98,24 @@ function App() {
     toggleServer: toggleMcpServer,
   } = useExternalMcp();
 
+  const {
+    skills,
+    activeSkills,
+    refreshSkills,
+    saveSkill,
+    removeSkill,
+    toggleSkillEnabled,
+  } = useSkills();
+
+  const activeSkillOptions = useMemo(
+    () =>
+      activeSkills.map((s) => ({
+        name: s.name,
+        description: s.description,
+      })),
+    [activeSkills]
+  );
+
   useEffect(() => {
     runSafely(loadSettings());
   }, [loadSettings]);
@@ -108,6 +128,13 @@ function App() {
     createNewSession,
     removeSession,
   } = useSessions(true);
+
+  const {
+    pendingSkillApprovals,
+    resolvingSkillIds,
+    approveSkill,
+    rejectSkill,
+  } = useSkillApproval(activeSessionId, () => runSafely(refreshSkills()));
 
   // 초기 세션 목록 로드 시 활성 세션이 없으면 첫 번째 세션을 자동 선택
   useEffect(() => {
@@ -224,20 +251,22 @@ function App() {
     reject: rejectMcp,
   } = useMcpApproval(activeSessionId);
 
-  // AI가 write_file / edit_file 완료 시 작업 폴더 탐색기 자동 갱신
+  // AI가 write_file / edit_file 완료 시 작업 폴더 탐색기를, save_skill 완료 시 스킬 목록을 갱신
   const handleToolStatusForExplorer = useCallback(
     (payload: ChatToolStatusPayload) => {
       if (!activeSessionId || payload.sessionId !== activeSessionId) {
         return;
       }
-      if (
-        payload.status === "completed" &&
-        (payload.toolName === "write_file" || payload.toolName === "edit_file")
-      ) {
+      if (payload.status !== "completed") {
+        return;
+      }
+      if (payload.toolName === "write_file" || payload.toolName === "edit_file") {
         runSafely(refreshTree());
+      } else if (payload.toolName === "save_skill") {
+        runSafely(refreshSkills());
       }
     },
-    [activeSessionId, refreshTree]
+    [activeSessionId, refreshSkills, refreshTree]
   );
 
   useTauriEvent<ChatToolStatusPayload>(
@@ -407,12 +436,17 @@ function App() {
             toolStatuses={toolStatuses}
             pendingApprovals={pendingApprovals}
             resolvingApprovalIds={resolvingIds}
+            pendingSkillApprovals={pendingSkillApprovals}
+            resolvingSkillIds={resolvingSkillIds}
+            activeSkills={activeSkillOptions}
             chatInputRef={chatInputRef}
             onLoadOlder={(el) => runSafely(loadOlderMessages(el))}
             onSendMessage={handleSendMessage}
             onAbortStream={() => runSafely(abortStream())}
             onApproveMcp={(id) => runSafely(approveMcp(id))}
             onRejectMcp={(id) => runSafely(rejectMcp(id))}
+            onApproveSkill={(id) => runSafely(approveSkill(id))}
+            onRejectSkill={(id) => runSafely(rejectSkill(id))}
           />
 
           {previewOpen && (
@@ -442,6 +476,10 @@ function App() {
         onSaveSettings={handleSaveSettings}
         onConnectMcp={connectMcpServer}
         onToggleMcp={toggleMcpServer}
+        skills={skills}
+        onToggleSkill={(name) => toggleSkillEnabled(name)}
+        onSaveSkill={saveSkill}
+        onDeleteSkill={removeSkill}
       />
 
       <ToastBanner error={toastError} onDismiss={() => setToastError(null)} />

@@ -2,20 +2,22 @@
 
 import type React from "react";
 import { useEffect, useState } from "react";
-import { Cpu, Plug, Sliders, X } from "lucide-react";
+import { BookMarked, Cpu, Plug, Sliders, X } from "lucide-react";
 import { notifyInvokeError } from "../../shared/api/tauriClient";
 import { VellumLogo } from "../../shared/components/VellumBrand";
 import { AgentTokenTab } from "./components/AgentTokenTab";
 import { ApiModelTab } from "./components/ApiModelTab";
 import { ExternalMcpTab } from "./components/ExternalMcpTab";
+import { SkillManagementTab } from "./components/SkillManagementTab";
 import { validateSettingsDraft } from "./helpers/settingsValidationHelper";
 import type {
   AppSettings,
   ConnectMcpServerRequest,
   McpServerStatusResponse,
 } from "./types/settings";
+import type { SaveSkillConfigRequest, SkillConfig } from "./types/skill";
 
-type SettingsTabId = "api" | "agent" | "mcp";
+type SettingsTabId = "api" | "agent" | "mcp" | "skill";
 
 const SETTINGS_TABS: Array<{
   id: SettingsTabId;
@@ -25,6 +27,7 @@ const SETTINGS_TABS: Array<{
   { id: "api", label: "API 및 모델", icon: Cpu },
   { id: "agent", label: "에이전트 및 토큰 제어", icon: Sliders },
   { id: "mcp", label: "외부 MCP 서버 관리", icon: Plug },
+  { id: "skill", label: "스킬 관리", icon: BookMarked },
 ];
 
 const FALLBACK_SETTINGS: AppSettings = {
@@ -82,10 +85,14 @@ interface SettingsModalProps {
     serverName: string,
     enabled: boolean
   ) => Promise<McpServerStatusResponse | null>;
+  skills?: SkillConfig[];
+  onToggleSkill?: (name: string) => Promise<SkillConfig | null>;
+  onSaveSkill?: (payload: SaveSkillConfigRequest) => Promise<SkillConfig | null>;
+  onDeleteSkill?: (name: string) => Promise<boolean>;
 }
 
 /**
- * API/모델, 에이전트/토큰 제어, 외부 MCP 서버 관리 3개 탭을 제공하는 설정 모달입니다.
+ * API/모델, 에이전트/토큰 제어, 외부 MCP 서버 관리, 스킬 관리 4개 탭을 제공하는 설정 모달입니다.
  */
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
@@ -98,6 +105,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveSettings,
   onConnectMcp,
   onToggleMcp,
+  skills = [],
+  onToggleSkill = async () => null,
+  onSaveSkill = async () => null,
+  onDeleteSkill = async () => false,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabId>("api");
   const [draft, setDraft] = useState<AppSettings>(
@@ -192,6 +203,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onToggleServer={onToggleMcp}
             />
           )}
+          {activeTab === "skill" && (
+            <SkillManagementTab
+              skills={skills}
+              onToggleSkill={onToggleSkill}
+              onSaveSkill={onSaveSkill}
+              onDeleteSkill={onDeleteSkill}
+            />
+          )}
         </div>
 
         {/* 모달 푸터 */}
@@ -207,7 +226,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               닫기
             </button>
-            {activeTab !== "mcp" && (
+            {activeTab !== "mcp" && activeTab !== "skill" && (
               <button
                 type="button"
                 disabled={saving}

@@ -214,6 +214,14 @@ pub async fn delete_session_with_state(state: &AppState, session_id: &str) -> Re
 
     if result.is_ok() {
         let trimmed = session_id.trim();
+        let active_stream = {
+            let mut tokens = state.cancellation_tokens.lock().await;
+            tokens.remove(trimmed)
+        };
+        if let Some(stream) = active_stream {
+            stream.token.cancel();
+        }
+
         let mut active = state.active_workspaces.lock().await;
         active.remove(trimmed);
         drop(active);

@@ -102,7 +102,7 @@ async fn test_stdio_mcp_spawn_tools_call_reconnect_and_shutdown() {
             .filter_map(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_string))
             .collect()
     };
-    assert_eq!(cached_names.len(), 12);
+    assert_eq!(cached_names.len(), 15);
     assert!(cached_names.contains(&"mcp__mock_alpha__alpha_tool".to_string()));
     assert!(cached_names.contains(&"mcp__mock_alpha__zebra_tool".to_string()));
 
@@ -131,14 +131,14 @@ async fn test_stdio_mcp_spawn_tools_call_reconnect_and_shutdown() {
     .expect("동일 serverName 재연결 실패");
     assert_eq!(status_v2.tools, vec!["v2_only_tool"]);
     assert_eq!(state.mcp_servers.lock().await.len(), 1);
-    assert_eq!(state.tool_cache.lock().await.len(), 11);
+    assert_eq!(state.tool_cache.lock().await.len(), 14);
 
-    // 중지 및 회수 후 tool_cache가 내장 10종으로 복원되는지 확인
+    // 중지 및 회수 후 tool_cache가 내장 13종으로 복원되는지 확인
     stop_and_unregister_mcp(&state, "mock_alpha")
         .await
         .expect("MCP 서버 중지 실패");
     assert!(state.mcp_servers.lock().await.is_empty());
-    assert_eq!(state.tool_cache.lock().await.len(), 10);
+    assert_eq!(state.tool_cache.lock().await.len(), 13);
 
     shutdown_all_mcp_servers(&state).await;
 }
@@ -225,7 +225,7 @@ rl.on('line', (line) => {
 #[test]
 fn test_deterministic_tool_schema_sorting_collisions_and_case_tiebreak() {
     let builtins = builtin_tool_definitions();
-    assert_eq!(builtins.len(), 10);
+    assert_eq!(builtins.len(), 13);
 
     // 내장 도구명(read_file)과 충돌하는 외부 도구 및 다중 서버 간 동일 도구명(ping), 대소문자 타이브레이커 검증
     let external_order_a = vec![
@@ -281,10 +281,13 @@ fn test_deterministic_tool_schema_sorting_collisions_and_case_tiebreak() {
             "edit_file",
             "fetch",
             "list_files",
+            "list_skills",
             "open_preview",
             "read_file",
             "read_html_reference",
+            "read_skill",
             "register_mcp_server",
+            "save_skill",
             "search_docs",
             "web_search",
             "write_file",

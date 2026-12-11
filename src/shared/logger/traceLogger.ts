@@ -9,6 +9,29 @@ export function generateTraceId(): string {
   return `trace-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const MAX_LOG_STRING_LEN = 200;
+
+/** 대용량 파일 본문(`content` 등)이 콘솔 로그를 도배하지 않도록 길이를 축약합니다. */
+function summarizePayloadForLog(value: unknown): unknown {
+  const masked = maskSensitiveFields(value);
+  if (typeof masked === "string") {
+    return masked.length > MAX_LOG_STRING_LEN
+      ? `<truncated len=${masked.length}>`
+      : masked;
+  }
+  if (Array.isArray(masked)) {
+    return masked.map((item) => summarizePayloadForLog(item));
+  }
+  if (masked !== null && typeof masked === "object") {
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(masked as Record<string, unknown>)) {
+      next[k] = summarizePayloadForLog(v);
+    }
+    return next;
+  }
+  return masked;
+}
+
 /** IPC 호출 시작 로그를 기록합니다. */
 export function logTraceStart(
   traceId: string,
@@ -18,7 +41,7 @@ export function logTraceStart(
   console.info("[IPC:START]", {
     traceId,
     command,
-    params: maskSensitiveFields(args ?? {}),
+    params: summarizePayloadForLog(args ?? {}),
   });
 }
 
@@ -32,7 +55,7 @@ export function logTraceSuccess(
   console.info("[IPC:SUCCESS]", {
     traceId,
     command,
-    result: maskSensitiveFields(result),
+    result: summarizePayloadForLog(result),
     elapsedMs,
   });
 }

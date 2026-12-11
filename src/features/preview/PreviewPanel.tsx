@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useState } from "react";
+import { CsvViewer } from "./components/CsvViewer";
 import { HtmlSandboxFrame } from "./components/HtmlSandboxFrame";
 import { MarkdownViewer } from "./components/MarkdownViewer";
 import { PreviewTabBar } from "./components/PreviewTabBar";
@@ -71,8 +72,9 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
             </p>
             <p className="text-[12.5px] text-[var(--v-muted)] max-w-xs">
               에이전트가{" "}
-              <code className="font-mono text-[var(--v-ink)]">.md</code> 또는{" "}
-              <code className="font-mono text-[var(--v-ink)]">.html</code>{" "}
+              <code className="font-mono text-[var(--v-ink)]">.md</code>,{" "}
+              <code className="font-mono text-[var(--v-ink)]">.html</code> 또는{" "}
+              <code className="font-mono text-[var(--v-ink)]">.csv</code>{" "}
               파일을 저장하면 자동으로 탭이 열립니다.
             </p>
           </div>
@@ -88,7 +90,16 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
           />
         )}
 
-        {activeTab && activeTab.kind !== "html" && (
+        {activeTab && activeTab.kind === "csv" && (
+          <CsvViewer
+            fileName={activeTab.fileName}
+            content={activeTab.content}
+            truncated={activeTab.truncated}
+            highlight={activeTab.highlight}
+          />
+        )}
+
+        {activeTab && activeTab.kind === "markdown" && (
           <MarkdownViewer
             fileName={activeTab.fileName}
             content={activeTab.content}

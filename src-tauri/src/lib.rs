@@ -16,6 +16,9 @@ use crate::domains::session::controller::{
     create_session, delete_session, get_sessions, get_workspace_tree, set_session_workspace,
 };
 use crate::domains::settings::controller::{get_settings, update_settings};
+use crate::domains::skill::controller::{
+    delete_skill, get_skills, resolve_skill_approval, save_skill_config, toggle_skill,
+};
 use crate::domains::tool::controller::read_preview_file;
 use crate::shared::db::DbPool;
 use crate::shared::state::AppState;
@@ -78,7 +81,12 @@ pub fn run() {
             toggle_mcp_server,
             resolve_mcp_approval,
             get_settings,
-            update_settings
+            update_settings,
+            get_skills,
+            save_skill_config,
+            delete_skill,
+            toggle_skill,
+            resolve_skill_approval
         ]);
 
     match builder.build(tauri::generate_context!()) {

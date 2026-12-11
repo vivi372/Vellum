@@ -20,6 +20,8 @@ use crate::domains::mcp::service::{self as mcp_service, McpApprovalOutcome};
 use crate::domains::session::repository as session_repository;
 use crate::domains::settings::helper as settings_helper;
 use crate::domains::settings::repository as settings_repository;
+use crate::domains::skill::model::SkillApprovalOutcome;
+use crate::domains::skill::service as skill_service;
 use crate::domains::tool::service as tool_service;
 use crate::shared::db::DbPool;
 use crate::shared::error::AppError;
@@ -448,6 +450,19 @@ pub async fn send_chat_message(
         async move {
             let task_started = Instant::now();
             let mut contents = history_to_gemini_contents(&history);
+            if let Ok(injected_prompt) =
+                skill_service::build_user_message_with_skills(&app, &user_msg_content)
+                && injected_prompt != user_msg_content
+                && let Some(last_user) = contents
+                    .iter_mut()
+                    .rev()
+                    .find(|item| item.get("role").and_then(|r| r.as_str()) == Some("user"))
+            {
+                *last_user = json!({
+                    "role": "user",
+                    "parts": [{ "text": injected_prompt }]
+                });
+            }
             let mut tools_schema = state_for_task.tool_cache.lock().await.clone();
             if tools_schema.is_empty() {
                 tools_schema = tool_service::rebuild_sorted_tool_cache(&state_for_task).await;
@@ -712,6 +727,121 @@ pub async fn send_chat_message(
                                 }));
                             }
                         }
+                    } else if fc.name == "save_skill" {
+                        let skill_name = fc
+                            .args
+                            .get("name")
+                            .or_else(|| fc.args.get("skillName"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        let description = fc
+                            .args
+                            .get("description")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        let skill_content = fc
+                            .args
+                            .get("content")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+
+                        match skill_service::request_and_wait_skill_approval(
+                            &app,
+                            &state_for_task,
+                            &sid_for_task,
+                            &skill_name,
+                            &description,
+                            &skill_content,
+                            &cancel_token,
+                        )
+                        .await
+                        {
+                            Ok(SkillApprovalOutcome::Approved) => {
+                                let out = json!({
+                                    "approved": true,
+                                    "skillName": skill_name
+                                });
+                                let _ = app.emit(
+                                    "chat:tool_status",
+                                    ChatToolStatusEvent {
+                                        session_id: sid_for_task.clone(),
+                                        tool_name: fc.name.clone(),
+                                        status: "completed".to_string(),
+                                        summary: Some(format!("@{skill_name} 스킬 저장 완료")),
+                                    },
+                                );
+                                tool_logs.push(ToolMetaEntry {
+                                    tool_name: fc.name.clone(),
+                                    args: fc.args.clone(),
+                                    success: true,
+                                    output: out.clone(),
+                                });
+                                response_parts.push(json!({
+                                    "functionResponse": {
+                                        "name": fc.name,
+                                        "response": out
+                                    }
+                                }));
+                            }
+                            Ok(SkillApprovalOutcome::Rejected) => {
+                                let out = json!({
+                                    "approved": false,
+                                    "reason": "사용자가 스킬 저장을 취소했습니다."
+                                });
+                                let _ = app.emit(
+                                    "chat:tool_status",
+                                    ChatToolStatusEvent {
+                                        session_id: sid_for_task.clone(),
+                                        tool_name: fc.name.clone(),
+                                        status: "failed".to_string(),
+                                        summary: Some("사용자가 저장을 취소했습니다.".to_string()),
+                                    },
+                                );
+                                tool_logs.push(ToolMetaEntry {
+                                    tool_name: fc.name.clone(),
+                                    args: fc.args.clone(),
+                                    success: false,
+                                    output: out.clone(),
+                                });
+                                response_parts.push(json!({
+                                    "functionResponse": {
+                                        "name": fc.name,
+                                        "response": out
+                                    }
+                                }));
+                            }
+                            Err(err) => {
+                                if cancel_token.is_cancelled() {
+                                    loop_error = Some(err);
+                                    break;
+                                }
+                                let out = json!({ "error": err.to_string() });
+                                let _ = app.emit(
+                                    "chat:tool_status",
+                                    ChatToolStatusEvent {
+                                        session_id: sid_for_task.clone(),
+                                        tool_name: fc.name.clone(),
+                                        status: "failed".to_string(),
+                                        summary: Some(err.to_string()),
+                                    },
+                                );
+                                tool_logs.push(ToolMetaEntry {
+                                    tool_name: fc.name.clone(),
+                                    args: fc.args.clone(),
+                                    success: false,
+                                    output: out.clone(),
+                                });
+                                response_parts.push(json!({
+                                    "functionResponse": {
+                                        "name": fc.name,
+                                        "response": out
+                                    }
+                                }));
+                            }
+                        }
                     } else {
                         match tool_service::execute_tool_call(
                             &app,
@@ -745,6 +875,7 @@ pub async fn send_chat_message(
                                             path: preview.path,
                                             file_name: preview.file_name,
                                             content: preview.content,
+                                            truncated: preview.truncated,
                                             highlight: preview.highlight,
                                         },
                                     );

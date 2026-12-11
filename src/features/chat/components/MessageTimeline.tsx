@@ -11,8 +11,10 @@ import type {
   ChatMessage,
   ChatToolStatusPayload,
 } from "../types/chat";
+import type { SkillApprovalItem } from "../types/skillApproval";
 import { EditorialMarkdown } from "./EditorialMarkdown";
 import { McpApprovalCard } from "./McpApprovalCard";
+import { SkillApprovalCard } from "./SkillApprovalCard";
 import { ToolStatusBadge } from "./ToolStatusBadge";
 
 const STARTER_PROMPTS = [
@@ -134,10 +136,14 @@ interface MessageTimelineProps {
   toolStatuses: ChatToolStatusPayload[];
   pendingApprovals: ChatMcpApprovalRequestPayload[];
   resolvingApprovalIds: string[];
+  pendingSkillApprovals?: SkillApprovalItem[];
+  resolvingSkillIds?: Record<string, boolean>;
   onLoadOlder: (container: HTMLElement | null) => void;
   onSelectStarterPrompt: (prompt: string) => void;
   onApproveMcp: (requestId: string) => void;
   onRejectMcp: (requestId: string) => void;
+  onApproveSkill?: (requestId: string) => void;
+  onRejectSkill?: (requestId: string) => void;
 }
 
 /**
@@ -159,10 +165,14 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
   toolStatuses,
   pendingApprovals,
   resolvingApprovalIds,
+  pendingSkillApprovals = [],
+  resolvingSkillIds = {},
   onLoadOlder,
   onSelectStarterPrompt,
   onApproveMcp,
   onRejectMcp,
+  onApproveSkill = () => undefined,
+  onRejectSkill = () => undefined,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const prevSessionRef = useRef<string | null>(null);
@@ -200,9 +210,13 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
     messages.length > 0 ||
     isStreaming ||
     toolStatuses.length > 0 ||
-    pendingApprovals.length > 0;
+    pendingApprovals.length > 0 ||
+    pendingSkillApprovals.length > 0;
   const showActiveTurn =
-    isStreaming || toolStatuses.length > 0 || pendingApprovals.length > 0;
+    isStreaming ||
+    toolStatuses.length > 0 ||
+    pendingApprovals.length > 0 ||
+    pendingSkillApprovals.length > 0;
   const loadMoreLabel = isLoadingMore
     ? "LOADING..."
     : "↑ 이전 대화 기록 불러오기";
@@ -342,6 +356,17 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
                         )}
                         onApprove={onApproveMcp}
                         onReject={onRejectMcp}
+                      />
+                    </div>
+                  ))}
+
+                  {pendingSkillApprovals.map((skillApproval) => (
+                    <div key={skillApproval.id} className="max-w-[68ch]">
+                      <SkillApprovalCard
+                        approval={skillApproval}
+                        resolving={Boolean(resolvingSkillIds[skillApproval.id])}
+                        onApprove={onApproveSkill}
+                        onReject={onRejectSkill}
                       />
                     </div>
                   ))}

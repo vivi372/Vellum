@@ -51,6 +51,15 @@ pub enum AppError {
     #[error("로컬 설정 스토어 읽기에 실패했습니다: {0}")]
     StoreReadFailed(String),
 
+    #[error("스킬 형식이 올바르지 않습니다: {0}")]
+    SkillInvalidFormat(String),
+
+    #[error("요청한 스킬을 찾을 수 없습니다: {0}")]
+    SkillNotFound(String),
+
+    #[error("스킬 파일 처리에 실패했습니다: {0}")]
+    SkillIoFailed(String),
+
     #[error("내부 처리 중 오류가 발생했습니다: {0}")]
     InternalFailed(String),
 }
@@ -72,6 +81,9 @@ impl AppError {
             AppError::DbInitFailed(_) => "DB_MODAL_INIT_FAILED",
             AppError::DbQueryFailed(_) => "DB_MODAL_QUERY_FAILED",
             AppError::StoreReadFailed(_) => "SETTINGS_TOAST_STORE_READ_FAILED",
+            AppError::SkillInvalidFormat(_) => "SKILL_TOAST_INVALID_FORMAT",
+            AppError::SkillNotFound(_) => "SKILL_TOAST_NOT_FOUND",
+            AppError::SkillIoFailed(_) => "SKILL_TOAST_IO_FAILED",
             AppError::InternalFailed(_) => "DB_MODAL_INTERNAL_ERROR",
         }
     }

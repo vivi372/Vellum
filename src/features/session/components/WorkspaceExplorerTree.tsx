@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Loader2,
   Plus,
+  Table,
 } from "lucide-react";
 import {
   areSameFsPath,
@@ -106,6 +107,7 @@ const ExplorerNodeItem: React.FC<ExplorerNodeItemProps> = ({
   const isPreviewActive = areSameFsPath(activePreviewPath, node.path);
   const justInserted = insertedPathFeedback === relativePath;
   const isHtml = node.extension === "html" || node.extension === "htm";
+  const isCsv = node.extension === "csv";
 
   const rowClass = isPreviewActive
     ? "bg-[var(--v-canvas)] text-[var(--v-ink)] font-medium border-l-2 border-l-[var(--v-accent)]"
@@ -127,9 +129,13 @@ const ExplorerNodeItem: React.FC<ExplorerNodeItemProps> = ({
       className={`group pr-2 py-1 flex items-center justify-between gap-1.5 cursor-pointer rounded-none transition-colors duration-150 ${rowClass}`}
     >
       <span className="flex items-center gap-1.5 min-w-0">
-        {isHtml ? (
+        {isHtml && (
           <FileCode className="w-3.5 h-3.5 text-[var(--v-accent)] shrink-0" />
-        ) : (
+        )}
+        {isCsv && (
+          <Table className="w-3.5 h-3.5 text-[var(--v-emerald)] shrink-0" />
+        )}
+        {!isHtml && !isCsv && (
           <FileText className="w-3.5 h-3.5 text-[var(--v-muted)] shrink-0" />
         )}
         <span className="font-mono text-[11.5px] truncate">{node.name}</span>
@@ -171,7 +177,7 @@ export const WorkspaceExplorerTree: React.FC<WorkspaceExplorerTreeProps> = ({
   if (nodes.length === 0 && depth === 0) {
     return (
       <div className="px-3 py-3 font-mono text-[11px] text-[var(--v-muted)]">
-        표시할 .md / .html 문서가 없습니다.
+        표시할 .md / .html / .csv 문서가 없습니다.
       </div>
     );
   }

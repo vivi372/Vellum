@@ -1,7 +1,7 @@
 // 라이브 프리뷰 기능 모듈 타입 정의
 
 /** 지원되는 프리뷰 문서 형식 */
-export type PreviewKind = "markdown" | "html";
+export type PreviewKind = "markdown" | "html" | "csv";
 
 /** `open_preview` 및 `chat:preview_trigger` 강조 정보 */
 export interface PreviewHighlight {
@@ -16,6 +16,7 @@ export interface PreviewTriggerPayload {
   path: string;
   fileName: string;
   content: string;
+  truncated?: boolean;
   highlight?: PreviewHighlight;
 }
 
@@ -30,6 +31,7 @@ export interface ReadPreviewFileResponse {
   path: string;
   fileName: string;
   content: string;
+  truncated?: boolean;
 }
 
 /** 우측 라이브 프리뷰 패널의 단일 탭 모델 */
@@ -39,6 +41,7 @@ export interface PreviewTab {
   fileName: string;
   kind: PreviewKind;
   content: string;
+  truncated?: boolean;
   highlight?: PreviewHighlight;
   updatedAt: number;
 }

@@ -3,6 +3,7 @@ export const TAURI_EVENTS = {
   CHAT_CHUNK: "chat:chunk",
   CHAT_TOOL_STATUS: "chat:tool_status",
   CHAT_MCP_APPROVAL_REQUEST: "chat:mcp_approval_request",
+  CHAT_SKILL_APPROVAL_REQUEST: "chat:skill_approval_request",
   CHAT_PREVIEW_TRIGGER: "chat:preview_trigger",
   CHAT_DONE: "chat:done",
   CHAT_ERROR: "chat:error",

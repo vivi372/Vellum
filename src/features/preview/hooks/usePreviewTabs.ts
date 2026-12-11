@@ -58,6 +58,7 @@ export function usePreviewTabs(sessionId: string | null): UsePreviewTabsResult {
         path: payload.path,
         fileName: payload.fileName,
         content: payload.content,
+        truncated: payload.truncated,
         highlight: payload.highlight,
       });
       setState((prev) => ({
@@ -125,6 +126,7 @@ export function usePreviewTabs(sessionId: string | null): UsePreviewTabsResult {
           path: res.path,
           fileName: res.fileName,
           content: res.content,
+          truncated: res.truncated,
           highlight: undefined,
         });
         setState((prev) => ({
@@ -157,6 +159,7 @@ export function usePreviewTabs(sessionId: string | null): UsePreviewTabsResult {
           path: res.path,
           fileName: res.fileName,
           content: res.content,
+          truncated: res.truncated,
           highlight: undefined,
         });
         setState((prev) => ({

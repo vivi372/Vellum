@@ -6,6 +6,10 @@ import type {
   ChatMessage,
   ChatToolStatusPayload,
 } from "./types/chat";
+import type {
+  SkillApprovalItem,
+  SkillMentionOption,
+} from "./types/skillApproval";
 import { ChatInput, type ChatInputHandle } from "./components/ChatInput";
 import { MessageTimeline } from "./components/MessageTimeline";
 
@@ -26,12 +30,17 @@ interface ChatAreaProps {
   toolStatuses: ChatToolStatusPayload[];
   pendingApprovals: ChatMcpApprovalRequestPayload[];
   resolvingApprovalIds: string[];
+  pendingSkillApprovals?: SkillApprovalItem[];
+  resolvingSkillIds?: Record<string, boolean>;
+  activeSkills?: SkillMentionOption[];
   chatInputRef: React.RefObject<ChatInputHandle | null>;
   onLoadOlder: (container: HTMLElement | null) => void;
   onSendMessage: (message: string) => Promise<void> | void;
   onAbortStream: () => void;
   onApproveMcp: (requestId: string) => void;
   onRejectMcp: (requestId: string) => void;
+  onApproveSkill?: (requestId: string) => void;
+  onRejectSkill?: (requestId: string) => void;
 }
 
 /**
@@ -54,12 +63,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   toolStatuses,
   pendingApprovals,
   resolvingApprovalIds,
+  pendingSkillApprovals = [],
+  resolvingSkillIds = {},
+  activeSkills = [],
   chatInputRef,
   onLoadOlder,
   onSendMessage,
   onAbortStream,
   onApproveMcp,
   onRejectMcp,
+  onApproveSkill,
+  onRejectSkill,
 }) => {
   const handleSelectStarterPrompt = (prompt: string) => {
     void Promise.resolve(onSendMessage(prompt)).catch(() => undefined);
@@ -83,10 +97,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         toolStatuses={toolStatuses}
         pendingApprovals={pendingApprovals}
         resolvingApprovalIds={resolvingApprovalIds}
+        pendingSkillApprovals={pendingSkillApprovals}
+        resolvingSkillIds={resolvingSkillIds}
         onLoadOlder={onLoadOlder}
         onSelectStarterPrompt={handleSelectStarterPrompt}
         onApproveMcp={onApproveMcp}
         onRejectMcp={onRejectMcp}
+        onApproveSkill={onApproveSkill}
+        onRejectSkill={onRejectSkill}
       />
 
       <ChatInput
@@ -95,6 +113,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         previewOpen={previewOpen}
         modelName={modelName}
         cachedContentTokenCount={cachedContentTokenCount}
+        activeSkills={activeSkills}
         onSend={onSendMessage}
         onAbort={onAbortStream}
       />

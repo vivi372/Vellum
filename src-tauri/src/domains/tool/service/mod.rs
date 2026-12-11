@@ -7,8 +7,10 @@ use tauri::{AppHandle, Manager};
 use crate::clients::{fs as fs_client, http as http_client, mcp_stdio::McpRawTool};
 use crate::domains::mcp::helper::format_namespaced_tool_name;
 use crate::domains::session::service as session_service;
+use crate::domains::skill::service as skill_service;
 use crate::domains::tool::helper::{
-    is_ignored_dir_name, is_inside_html_reference_dir, is_previewable_doc_ext,
+    PREVIEW_CSV_MAX_BYTES, decode_csv_bytes, is_csv_ext, is_ignored_dir_name,
+    is_inside_html_reference_dir, is_inside_skills_dir, is_previewable_doc_ext,
     resolve_html_reference_dir, resolve_path_within_root, resolve_read_only_reference_file,
     slice_lines, strip_windows_verbatim,
 };
@@ -141,6 +143,12 @@ pub fn read_file(
 
     let result = (|| -> Result<ToolExecutionResult, AppError> {
         let resolved = resolve_path_within_root(root, path)?;
+        if is_inside_skills_dir(&resolved, None) {
+            return Err(AppError::ToolPathOutOfScope(
+                "전역 스킬 격리 폴더(references/skills/)에는 일반 파일 도구로 접근할 수 없습니다."
+                    .to_string(),
+            ));
+        }
         let full_content = fs_client::read_text_file(&resolved)?;
         let sliced = slice_lines(&full_content, start_line, end_line);
 
@@ -200,21 +208,17 @@ pub fn write_file(
                     .to_string(),
             ));
         }
+        if is_inside_skills_dir(&resolved, None) {
+            return Err(AppError::ToolPathOutOfScope(
+                "전역 스킬 격리 폴더(references/skills/)에는 write_file로 직접 작성할 수 없습니다. save_skill 도구를 사용하세요."
+                    .to_string(),
+            ));
+        }
 
         fs_client::write_text_file(&resolved, content)?;
 
         let preview = if is_previewable_doc_ext(&resolved) {
-            let file_name = resolved
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("preview")
-                .to_string();
-            Some(PreviewTriggerData {
-                path: resolved.to_string_lossy().to_string(),
-                file_name,
-                content: content.to_string(),
-                highlight: None,
-            })
+            Some(build_preview_trigger_from_content(&resolved, content))
         } else {
             None
         };
@@ -282,6 +286,12 @@ pub fn edit_file(
                     .to_string(),
             ));
         }
+        if is_inside_skills_dir(&resolved, None) {
+            return Err(AppError::ToolPathOutOfScope(
+                "전역 스킬 격리 폴더(references/skills/)는 edit_file로 직접 수정할 수 없습니다. save_skill 도구를 사용하세요."
+                    .to_string(),
+            ));
+        }
 
         let existing = fs_client::read_text_file(&resolved)?;
         if !existing.contains(target) {
@@ -294,17 +304,7 @@ pub fn edit_file(
         fs_client::write_text_file(&resolved, &updated)?;
 
         let preview = if is_previewable_doc_ext(&resolved) {
-            let file_name = resolved
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("preview")
-                .to_string();
-            Some(PreviewTriggerData {
-                path: resolved.to_string_lossy().to_string(),
-                file_name,
-                content: updated,
-                highlight: None,
-            })
+            Some(build_preview_trigger_from_content(&resolved, &updated))
         } else {
             None
         };
@@ -587,13 +587,18 @@ pub fn open_preview(
 
     let result = (|| -> Result<ToolExecutionResult, AppError> {
         let resolved = resolve_path_within_root(root, path)?;
+        if is_inside_skills_dir(&resolved, None) {
+            return Err(AppError::ToolPathOutOfScope(
+                "전역 스킬 격리 폴더(references/skills/)는 프리뷰 대상에서 제외됩니다.".to_string(),
+            ));
+        }
         if !is_previewable_doc_ext(&resolved) {
             return Err(AppError::ToolExecutionFailed(
-                "프리뷰는 .md 또는 .html 파일만 지원합니다.".to_string(),
+                "프리뷰는 .md, .html 또는 .csv 파일만 지원합니다.".to_string(),
             ));
         }
 
-        let content = fs_client::read_text_file(&resolved)?;
+        let (content, truncated) = read_preview_content_and_truncated(&resolved)?;
         let file_name = resolved
             .file_name()
             .and_then(|n| n.to_str())
@@ -604,6 +609,7 @@ pub fn open_preview(
             path: resolved.to_string_lossy().to_string(),
             file_name: file_name.clone(),
             content,
+            truncated,
             highlight,
         };
 
@@ -702,6 +708,47 @@ pub fn read_html_reference(
     result
 }
 
+/// `write_file`/`edit_file` 저장 내용을 프리뷰 페이로드로 변환합니다 (`.csv` 2MB 상한 절단 포함).
+fn build_preview_trigger_from_content(resolved: &Path, content: &str) -> PreviewTriggerData {
+    let file_name = resolved
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("preview")
+        .to_string();
+
+    if is_csv_ext(resolved) && content.len() > PREVIEW_CSV_MAX_BYTES {
+        let truncated_content = decode_csv_bytes(&content.as_bytes()[..PREVIEW_CSV_MAX_BYTES], true);
+        return PreviewTriggerData {
+            path: resolved.to_string_lossy().to_string(),
+            file_name,
+            content: truncated_content,
+            truncated: Some(true),
+            highlight: None,
+        };
+    }
+
+    PreviewTriggerData {
+        path: resolved.to_string_lossy().to_string(),
+        file_name,
+        content: content.to_string(),
+        truncated: None,
+        highlight: None,
+    }
+}
+
+/// 프리뷰 파일(`.md`/`.html`/`.csv`) 내용을 읽습니다 (`.csv`는 UTF-8→EUC-KR 폴백 및 용량 상한 적용).
+fn read_preview_content_and_truncated(resolved: &Path) -> Result<(String, Option<bool>), AppError> {
+    if is_csv_ext(resolved) {
+        let (bytes, was_truncated) =
+            fs_client::read_bytes_with_limit(resolved, PREVIEW_CSV_MAX_BYTES)?;
+        let text = decode_csv_bytes(&bytes, was_truncated);
+        Ok((text, if was_truncated { Some(true) } else { None }))
+    } else {
+        let text = fs_client::read_text_file(resolved)?;
+        Ok((text, None))
+    }
+}
+
 /// 프리뷰 패널 수동 새로고침 및 탐색기 클릭용 직접 읽기 (`read_preview_file`, Path Guard 검증, 강조 없음)
 #[tracing::instrument(skip(root), fields(root = %root.display(), path = %path))]
 pub fn read_preview_file(root: &Path, path: &str) -> Result<ReadPreviewFileResponse, AppError> {
@@ -714,7 +761,12 @@ pub fn read_preview_file(root: &Path, path: &str) -> Result<ReadPreviewFileRespo
 
     let result = (|| -> Result<ReadPreviewFileResponse, AppError> {
         let resolved = resolve_path_within_root(root, path)?;
-        let content = fs_client::read_text_file(&resolved)?;
+        if is_inside_skills_dir(&resolved, None) {
+            return Err(AppError::ToolPathOutOfScope(
+                "전역 스킬 격리 폴더(references/skills/)는 프리뷰로 열 수 없습니다.".to_string(),
+            ));
+        }
+        let (content, truncated) = read_preview_content_and_truncated(&resolved)?;
         let file_name = resolved
             .file_name()
             .and_then(|n| n.to_str())
@@ -725,6 +777,7 @@ pub fn read_preview_file(root: &Path, path: &str) -> Result<ReadPreviewFileRespo
             path: resolved.to_string_lossy().to_string(),
             file_name,
             content,
+            truncated,
         })
     })();
 
@@ -825,12 +878,20 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
             }),
         },
         ToolDefinition {
+            name: "list_skills".to_string(),
+            description: "활성화된 전역 @스킬 목록과 한 줄 설명을 조회합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {}
+            }),
+        },
+        ToolDefinition {
             name: "open_preview".to_string(),
-            description: "작업 폴더 내 .md/.html 파일을 우측 라이브 프리뷰 패널로 열고 선택적 하이라이트를 표시합니다.".to_string(),
+            description: "작업 폴더 내 .md/.html/.csv 파일을 우측 라이브 프리뷰 패널로 열고 선택적 하이라이트를 표시합니다.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "열어볼 .md 또는 .html 파일 경로" },
+                    "path": { "type": "string", "description": "열어볼 .md, .html 또는 .csv 파일 경로" },
                     "query": { "type": "string", "description": "강조할 검색 키워드 (선택)" },
                     "startLine": { "type": "integer", "description": "강조 시작 줄 번호 (선택)" },
                     "endLine": { "type": "integer", "description": "강조 종료 줄 번호 (선택)" }
@@ -862,6 +923,17 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
             }),
         },
         ToolDefinition {
+            name: "read_skill".to_string(),
+            description: "지정된 활성 전역 @스킬의 전체 마크다운 지침 본문을 조회합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "skillName": { "type": "string", "description": "조회할 스킬 ID (예: csv-report)" }
+                },
+                "required": ["skillName"]
+            }),
+        },
+        ToolDefinition {
             name: "register_mcp_server".to_string(),
             description: "사용자의 연결 승인을 거쳐 외부 stdio MCP 서버를 등록·스폰합니다.".to_string(),
             parameters: json!({
@@ -873,6 +945,19 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
                     "env": { "type": "object", "description": "환경변수 키-값 맵 (선택)" }
                 },
                 "required": ["serverName", "command", "args"]
+            }),
+        },
+        ToolDefinition {
+            name: "save_skill".to_string(),
+            description: "사용자의 저장 승인을 거쳐 전역 @스킬(.md)을 생성하거나 덮어씁니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "스킬 ID (영문 소문자·숫자·하이픈)" },
+                    "description": { "type": "string", "description": "한 줄 설명" },
+                    "content": { "type": "string", "description": "마크다운 지침 본문" }
+                },
+                "required": ["name", "description", "content"]
             }),
         },
         ToolDefinition {
@@ -900,7 +985,7 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "write_file".to_string(),
-            description: "작업 폴더 내 새 파일을 생성하거나 전체 덮어쓰기합니다. .md/.html 저장 시 프리뷰를 갱신합니다.".to_string(),
+            description: "작업 폴더 내 새 파일을 생성하거나 전체 덮어쓰기합니다. .md/.html/.csv 저장 시 프리뷰를 갱신합니다.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1179,6 +1264,36 @@ pub async fn execute_tool_call(
             })
             .await
             .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "list_skills" => {
+            let skills = skill_service::list_active_skills(app)?;
+            let summary: Vec<Value> = skills
+                .into_iter()
+                .map(|s| json!({ "name": s.name, "description": s.description }))
+                .collect();
+            Ok(ToolExecutionResult {
+                success: true,
+                output: json!({ "skills": summary }),
+                preview: None,
+            })
+        }
+        "read_skill" => {
+            let skill_name = arg_str(args, "skillName")
+                .or_else(|| arg_str(args, "skill_name"))
+                .or_else(|| arg_str(args, "name"))
+                .ok_or_else(|| {
+                    AppError::ToolExecutionFailed("skillName 인자가 필요합니다.".to_string())
+                })?;
+            let skill = skill_service::read_active_skill(app, skill_name)?;
+            Ok(ToolExecutionResult {
+                success: true,
+                output: json!({
+                    "name": skill.name,
+                    "description": skill.description,
+                    "content": skill.content
+                }),
+                preview: None,
+            })
         }
         _ => {
             if let Some((server_key, raw_tool_key)) =

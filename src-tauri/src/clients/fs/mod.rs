@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use crate::shared::error::AppError;
@@ -56,4 +57,24 @@ pub fn write_text_file(path: &Path, content: &str) -> Result<(), AppError> {
     }
     fs::write(path, content)
         .map_err(|e| AppError::ToolExecutionFailed(format!("파일 쓰기 실패: {e}")))
+}
+
+/// 지정된 경로에서 최대 `max_bytes`까지 바이트를 읽고 상한 초과 여부를 반환합니다.
+pub fn read_bytes_with_limit(path: &Path, max_bytes: usize) -> Result<(Vec<u8>, bool), AppError> {
+    if !path.exists() {
+        return Err(AppError::ToolNotFound(path.display().to_string()));
+    }
+    let file = fs::File::open(path)
+        .map_err(|e| AppError::ToolExecutionFailed(format!("파일 열기 실패: {e}")))?;
+    let mut buf = Vec::new();
+    file.take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| AppError::ToolExecutionFailed(format!("파일 읽기 실패: {e}")))?;
+
+    if buf.len() > max_bytes {
+        buf.truncate(max_bytes);
+        Ok((buf, true))
+    } else {
+        Ok((buf, false))
+    }
 }

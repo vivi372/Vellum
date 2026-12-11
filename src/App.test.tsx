@@ -418,4 +418,125 @@ describe("App Unit 6 UI 바인딩", () => {
       expect(screen.getByText("Neon")).toBeTruthy();
     });
   });
+
+  it("Unit 8: .csv preview_trigger 자동 분할 열림, @스킬 멘션 자동완성 및 SkillApprovalCard 승인을 연동한다", async () => {
+    const skillsState = [
+      {
+        name: "csv-report",
+        description: "CSV 요약 표 생성",
+        content: "# csv",
+        enabled: true,
+      },
+    ];
+
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === "get_settings") {
+        return {
+          geminiApiKey: "***",
+          tavilyApiKey: "***",
+          model: "Gemini 4 Hydrogen",
+          systemPrompt: "기본",
+          defaultWorkspacePath: "C:/ws",
+          maxToolLoopCount: 15,
+          contextLimitN: 20,
+          contextTrimBlockM: 10,
+        };
+      }
+      if (cmd === "get_skills") return [...skillsState];
+      if (cmd === "get_mcp_servers") return [];
+      if (cmd === "get_sessions") {
+        return [
+          {
+            id: "s-1",
+            title: "스킬 세션",
+            workspacePath: "C:/ws",
+            contextAnchorAt: null,
+            createdAt: 1000,
+            updatedAt: 2000,
+          },
+        ];
+      }
+      if (cmd === "get_workspace_tree") {
+        return [
+          {
+            name: "metrics.csv",
+            path: "C:/ws/metrics.csv",
+            isDir: false,
+            extension: "csv",
+          },
+        ];
+      }
+      if (cmd === "get_messages") {
+        return { messages: [], hasMore: false, nextCursor: null };
+      }
+      if (cmd === "resolve_skill_approval") {
+        skillsState.push({
+          name: "sql-audit",
+          description: "SQL 감사",
+          content: "# sql",
+          enabled: true,
+        });
+        return null;
+      }
+      return null;
+    });
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("metrics.csv")).toBeTruthy();
+    });
+
+    // 1) @스킬 멘션 자동완성 확인
+    const textarea = screen.getByPlaceholderText(
+      /로컬 문서 작업/
+    ) as HTMLTextAreaElement;
+    fireEvent.change(textarea, {
+      target: { value: "@csv", selectionStart: 4 },
+    });
+    expect(screen.getByText("@csv-report")).toBeTruthy();
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(textarea.value).toBe("@csv-report ");
+
+    // 2) chat:preview_trigger (.csv) 수신 시 CsvViewer 렌더링
+    act(() => {
+      emitMockEvent("chat:preview_trigger", {
+        sessionId: "s-1",
+        path: "C:/ws/metrics.csv",
+        fileName: "metrics.csv",
+        content: "colA,colB\n1,2",
+        truncated: true,
+        highlight: { query: "2" },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/CSV TABLE PREVIEW · metrics\.csv/)).toBeTruthy();
+      expect(
+        screen.getByText("대용량 CSV 파일(2MB 안전 상한)의 앞부분만 표시 중입니다.")
+      ).toBeTruthy();
+    });
+
+    // 3) chat:skill_approval_request 수신 및 승인
+    act(() => {
+      emitMockEvent("chat:skill_approval_request", {
+        requestId: "req-sk-1",
+        sessionId: "s-1",
+        skillName: "sql-audit",
+        description: "SQL 감사",
+        content: "# sql",
+        isOverwrite: false,
+      });
+    });
+    expect(screen.getByText("스킬 저장 요청")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("저장 승인"));
+    });
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith(
+      "resolve_skill_approval",
+      expect.objectContaining({ requestId: "req-sk-1", approved: true })
+    );
+  });
 });

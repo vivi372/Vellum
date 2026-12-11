@@ -4,6 +4,9 @@ import type React from "react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ArrowUp, Square } from "lucide-react";
 import { insertPathAtCursor } from "../helpers/chatHelper";
+import { useSkillMention } from "../hooks/useSkillMention";
+import type { SkillMentionOption } from "../types/skillApproval";
+import { SkillMentionPopover } from "./SkillMentionPopover";
 
 export interface ChatInputHandle {
   insertAtCursor: (text: string) => void;
@@ -16,6 +19,7 @@ interface ChatInputProps {
   modelName: string;
   cachedContentTokenCount: number;
   disabled?: boolean;
+  activeSkills?: SkillMentionOption[];
   onSend: (message: string) => Promise<void> | void;
   onAbort: () => void;
 }
@@ -31,6 +35,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       modelName,
       cachedContentTokenCount,
       disabled = false,
+      activeSkills = [],
       onSend,
       onAbort,
     },
@@ -93,12 +98,38 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       };
     };
 
+    const handleMentionValueChange = (next: string) => {
+      inputValueRef.current = next;
+      setInputValue(next);
+    };
+
+    const {
+      mentionOpen,
+      mentionQuery,
+      filteredSkills,
+      activeIndex,
+      setActiveIndex,
+      syncMentionFromInput,
+      closeMention,
+      selectMentionSkill,
+      handleMentionKeyDown,
+    } = useSkillMention({
+      skills: activeSkills,
+      value: inputValue,
+      onChangeValue: handleMentionValueChange,
+      textareaRef,
+    });
+
     const handleTextareaChange = (
       e: React.ChangeEvent<HTMLTextAreaElement>
     ) => {
       inputValueRef.current = e.target.value;
       setInputValue(e.target.value);
       syncCursorFromEvent(e.target);
+      syncMentionFromInput(
+        e.target.value,
+        e.target.selectionStart ?? e.target.value.length
+      );
     };
 
     const handleSendClick = async () => {
@@ -111,6 +142,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         inputValueRef.current = "";
         cursorPosRef.current = { start: 0, end: 0 };
         setInputValue("");
+        closeMention();
       } catch {
         // IPC 오류 시 사용자가 작성한 입력 내용을 유지해 재전송할 수 있게 합니다.
       }
@@ -118,6 +150,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.nativeEvent.isComposing || e.keyCode === 229) {
+        return;
+      }
+      if (handleMentionKeyDown(e)) {
         return;
       }
       if (e.key === "Enter" && !e.shiftKey) {
@@ -142,10 +177,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         <div
           className={`mx-auto w-full transition-all duration-150 ease-out ${containerWidthClass} pt-2 pb-5`}
         >
-          <div
-            onClick={handleContainerClick}
-            className="bg-[var(--v-paper)] border border-[var(--v-border)] focus-within:border-[var(--v-border-hover)] rounded-none p-3 cursor-text transition-colors duration-150"
-          >
+          <div className="relative">
+            <SkillMentionPopover
+              isOpen={mentionOpen}
+              query={mentionQuery}
+              skills={filteredSkills}
+              activeIndex={activeIndex}
+              onHoverIndex={setActiveIndex}
+              onSelectSkill={selectMentionSkill}
+            />
+            <div
+              onClick={handleContainerClick}
+              className="bg-[var(--v-paper)] border border-[var(--v-border)] focus-within:border-[var(--v-border-hover)] rounded-none p-3 cursor-text transition-colors duration-150"
+            >
             <textarea
               ref={textareaRef}
               rows={3}
@@ -192,6 +236,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                 </button>
               )}
             </div>
+          </div>
           </div>
         </div>
       </div>
