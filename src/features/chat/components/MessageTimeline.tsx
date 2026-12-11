@@ -99,7 +99,7 @@ const TimelineMessageItem: React.FC<TimelineMessageItemProps> = ({
       <div className="py-2">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <VellumMark className="w-4 h-4 shrink-0" darkMode={darkMode} />
+            <VellumMark className="w-5 h-5 shrink-0" darkMode={darkMode} />
             <span className="font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--v-ink)]">
               VELLUM
             </span>
@@ -324,7 +324,7 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
                 <div className="py-2">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <VellumMark className="w-4 h-4 shrink-0" darkMode={darkMode} />
+                      <VellumMark className="w-5 h-5 shrink-0" darkMode={darkMode} />
                       <span className="font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--v-ink)]">
                         VELLUM
                       </span>

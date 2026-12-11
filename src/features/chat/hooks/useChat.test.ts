@@ -205,6 +205,11 @@ describe("useChatStream, useMessagePagination & chatHelper", () => {
           summary: "읽기 완료",
         },
       });
+    });
+    expect(result.current.toolStatuses).toHaveLength(1);
+    expect(result.current.toolStatuses[0]?.status).toBe("completed");
+
+    act(() => {
       listeners.get("chat:done")?.({
         payload: {
           sessionId: "s-1",
@@ -212,8 +217,7 @@ describe("useChatStream, useMessagePagination & chatHelper", () => {
         },
       });
     });
-    expect(result.current.toolStatuses).toHaveLength(1);
-    expect(result.current.toolStatuses[0]?.status).toBe("completed");
+    expect(result.current.toolStatuses).toHaveLength(0);
     expect(result.current.totalCachedTokens).toBe(512);
 
     act(() => {

@@ -117,6 +117,7 @@ export function useChatStream({
       activeSendSessionRef.current = null;
       setStreamingText("");
       setIsStreaming(false);
+      setToolStatuses([]);
       setCachedContentTokenCount(cached);
       if (typeof cached === "number" && cached > 0) {
         setTotalCachedTokens((prev) => prev + cached);
@@ -134,6 +135,7 @@ export function useChatStream({
       }
       activeSendSessionRef.current = null;
       setIsStreaming(false);
+      setToolStatuses([]);
       notifyInvokeError({ code: payload.code, message: payload.message });
       onStreamErrorRef.current?.();
     },

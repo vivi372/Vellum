@@ -20,51 +20,46 @@ export const VellumMark: React.FC<BrandLogoProps> = ({
     aria-label="Vellum Mark"
   >
     <defs>
-      {darkMode ? (
-        <linearGradient
-          id="vellum-ui-grad-dark"
-          x1="32"
-          y1="56"
-          x2="51"
-          y2="8"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#818CF8" />
-          <stop offset="100%" stopColor="#38BDF8" />
-        </linearGradient>
-      ) : (
-        <linearGradient
-          id="vellum-ui-grad-light"
-          x1="32"
-          y1="56"
-          x2="51"
-          y2="8"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#4F46E5" />
-          <stop offset="100%" stopColor="#0EA5E9" />
-        </linearGradient>
-      )}
+      <linearGradient
+        id="vellum-ui-grad-badge"
+        x1="32"
+        y1="50"
+        x2="48"
+        y2="14"
+        gradientUnits="userSpaceOnUse"
+      >
+        <stop offset="0%" stopColor="#4F46E5" />
+        <stop offset="100%" stopColor="#0EA5E9" />
+      </linearGradient>
     </defs>
+    {/* 앱 아이콘과 동일한 흰색 둥근 사각 배경 배지 */}
+    <rect
+      x="2"
+      y="2"
+      width="60"
+      height="60"
+      rx="14"
+      fill="#FFFFFF"
+      stroke={darkMode ? "#334155" : "#E2E8F0"}
+      strokeWidth="2.5"
+    />
     <path
-      d="M 22.5 8 L 32 32"
-      stroke={darkMode ? "#818CF8" : "#4F46E5"}
+      d="M 24.5 14 L 32 33"
+      stroke="#4F46E5"
+      strokeWidth="6"
+      strokeLinecap="round"
+      opacity="0.24"
+    />
+    <path
+      d="M 16 14 L 32 50"
+      stroke="#0F172A"
       strokeWidth="6.5"
       strokeLinecap="round"
-      opacity={darkMode ? "0.28" : "0.24"}
     />
     <path
-      d="M 13 8 L 32 56"
-      stroke={darkMode ? "#F8FAFC" : "#0F172A"}
-      strokeWidth="6.8"
-      strokeLinecap="round"
-    />
-    <path
-      d="M 32 56 L 51 8"
-      stroke={
-        darkMode ? "url(#vellum-ui-grad-dark)" : "url(#vellum-ui-grad-light)"
-      }
-      strokeWidth="6.8"
+      d="M 32 50 L 48 14"
+      stroke="url(#vellum-ui-grad-badge)"
+      strokeWidth="6.5"
       strokeLinecap="round"
     />
   </svg>

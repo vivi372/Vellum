@@ -313,6 +313,7 @@ describe("App Unit 6 UI 바인딩", () => {
   });
 
   it("빈 세션에서 첫 메시지 전송 성공 시 get_messages 빈 응답 이후에도 사용자 메시지·STOP 버튼·chat:chunk가 유지된다", async () => {
+    let doneTriggered = false;
     vi.mocked(invoke).mockImplementation(async (cmd) => {
       switch (cmd) {
         case "get_settings":
@@ -331,7 +332,30 @@ describe("App Unit 6 UI 바인딩", () => {
         case "get_workspace_tree":
           return [];
         case "get_messages":
-          return { messages: [], hasMore: false, nextCursor: null };
+          return doneTriggered
+            ? {
+                messages: [
+                  {
+                    id: "m-user",
+                    sessionId: "s-first",
+                    role: "user",
+                    content: "빈 세션 첫 질문",
+                    toolMeta: null,
+                    createdAt: 3100,
+                  },
+                  {
+                    id: "m-model",
+                    sessionId: "s-first",
+                    role: "model",
+                    content: "스트리밍 첫 응답",
+                    toolMeta: null,
+                    createdAt: 3200,
+                  },
+                ],
+                hasMore: false,
+                nextCursor: null,
+              }
+            : { messages: [], hasMore: false, nextCursor: null };
         case "create_session":
           return {
             id: "s-first",
@@ -369,12 +393,29 @@ describe("App Unit 6 UI 바인딩", () => {
     });
 
     act(() => {
+      emitMockEvent("chat:tool_status", {
+        sessionId: "s-first",
+        toolName: "fetch",
+        status: "completed",
+        summary: "fetch 완료",
+      });
       emitMockEvent("chat:chunk", {
         sessionId: "s-first",
         text: "스트리밍 첫 응답",
       });
     });
     expect(screen.getByText("스트리밍 첫 응답")).toBeTruthy();
+
+    doneTriggered = true;
+    await act(async () => {
+      emitMockEvent("chat:done", {
+        sessionId: "s-first",
+        cachedContentTokenCount: null,
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getAllByText("VELLUM").length).toBe(1);
+    });
   });
 
   it("설정 모달에서 모델(Hydrogen → Neon) 변경 저장 시 ChatInput 모델 배지가 즉시 동기화된다", async () => {
