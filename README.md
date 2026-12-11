@@ -1,7 +1,91 @@
-# Tauri + React + Typescript
+# Vellum
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+**Vellum**은 별도 프로젝트의 Gemini API 키와 로컬 작업 폴더를 연결해 문서 작업, 데이터 확인, 웹 검색, 외부 도구(MCP) 연동을 한 곳에서 처리할 수 있는 **Tauri 2.0 기반 초경량 데스크톱 에이전트**입니다.
 
-## Recommended IDE Setup
+![Vellum 메인 화면](./docs/images/main-split-view.jpg)
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+---
+
+## 주요 기능
+
+### 1. 작업 폴더 기반 문서 작업 & 안전 격리 (Path Guard)
+- 상단 Workspace 바에서 로컬 작업 폴더를 선택하면 **지연 없이 즉시 활성 작업 경로가 전환**됩니다.
+- AI의 파일 접근은 활성 작업 폴더 내부로만 제한(Path Guard)되어 외부 경로 이탈을 차단합니다.
+- 좌측 탐색기는 `.md`, `.html`, `.csv` 문서 위주로 가볍게 표시되며, 파일 클릭 시 즉시 프리뷰로 열리고 `+` 버튼으로 채팅 입력창에 상대 경로를 바로 삽입할 수 있습니다.
+- 탐색기 내 파일·폴더 드래그 이동, 우클릭 삭제, 외부 OS 파일 탐색기에서 드래그 앤 드롭으로 파일 가져오기를 지원합니다.
+
+### 2. `.md` / `.html` / `.csv` 라이브 프리뷰 (자동 분할 & 하이라이트)
+- AI가 문서를 생성·수정하거나 검색 결과를 열어줄 때 우측 프리뷰 패널이 **자동으로 좌우 분할**되며, 다중 탭으로 여러 파일을 전환해 볼 수 있습니다.
+- **Markdown (`.md`):** 깔끔한 타이포그래피의 마크다운 뷰어로 렌더링합니다.
+- **HTML (`.html`):** 샌드박스 `iframe`(`allow-scripts`)을 통해 차트나 인터랙티브 스크립트까지 바로 확인할 수 있습니다.
+- **CSV (`.csv`):** `UTF-8` 및 `EUC-KR(CP949)` 인코딩을 자동 지원하며, **1,000행 단위 페이지네이션**, 컬럼 정렬(`↑`/`↓`), 실시간 행 필터링, `TABLE` / `RAW` 원문 전환을 제공합니다.
+- **검색 위치 강조:** AI가 문서를 찾아 열어줄 때(`.md`, `.html`, `.csv`) 해당 키워드나 줄 위치로 자동 스크롤 및 하이라이트 표시됩니다.
+
+![CSV 라이브 프리뷰](./docs/images/csv-preview.jpg)
+
+### 3. 전역 `@스킬` 시스템
+- 작업 폴더가 바뀌어도 재사용할 수 있는 전역 지침(`references/skills/*.md`)을 관리합니다.
+- 채팅 입력창에서 **`@`**를 입력하면 등록된 스킬 목록이 자동완성으로 표시되며, 선택 시 해당 지침이 반영됩니다.
+- 채팅으로 새 스킬 작성을 요청하면 AI가 초안을 구성하고 **승인 카드**를 통해 사용자가 `[저장 승인]`을 누른 경우에만 저장됩니다.
+
+![스킬 멘션 및 승인 카드](./docs/images/skill-mention-and-card.png)
+
+### 4. 외부 MCP 서버 채팅 기반 간편 연결
+- 설정 모달의 JSON 편집기뿐만 아니라, **채팅창에 MCP 실행 명령어나 설정 JSON을 붙여 넣는 것만으로** AI가 설정을 해석해 연결 승인 카드를 띄워줍니다.
+- 사용자가 `[연결 승인]`을 누르면 즉시 외부 `stdio` MCP 서버가 연결되며, 대화 이력(`env` 민감 키 포함)과 실행 로그의 키 값은 `***`로 마스킹되어 안전하게 보관됩니다.
+
+![MCP 연결 승인 카드](./docs/images/mcp-approval.png)
+
+### 5. Gemini 4 모델 선택 & 암시적 캐싱 최적화
+- 용도에 따라 **Gemini 4 Hydrogen**(경량 기본)과 **Gemini 4 Neon**(플래그쉽)을 선택할 수 있습니다.
+- 도구 스키마 고정 정렬과 블록 단위 텍스트 컨텍스트 관리를 통해 Gemini 4 암시적 캐싱(Implicit Caching) 적중률을 유지하며, 입력창 주변에서 캐시 적중 토큰 지표를 확인할 수 있습니다.
+
+---
+
+## 설치 및 시작하기
+
+1. **[Releases](../../releases)** 페이지에서 최신 버전의 설치 파일을 다운로드해 설치 및 실행합니다.
+2. 앱 좌측 하단의 **설정(톱니바퀴)** 버튼을 열어 **API 및 모델** 탭에서 아래 항목을 입력합니다.
+   - **Gemini API 키** (필수)
+   - **Tavily API 키** (선택 — 내장 웹 검색 기능 사용 시 필요)
+   - 사용할 모델 선택 (`Gemini 4 Hydrogen` / `Gemini 4 Neon`)
+3. **에이전트 및 토큰 제어** 탭에서 기본 작업 폴더를 지정하고 저장합니다.
+4. 좌측 상단 **새 대화**를 누르거나 상단 Workspace 바에서 작업 폴더를 선택한 뒤 대화를 시작하세요.
+
+![설정 모달](./docs/images/settings-modal.png)
+
+---
+
+## 화면 구성 안내
+
+| 영역 | 주요 역할 |
+| --- | --- |
+| **상단 Workspace 바** | 현재 작업 폴더 경로 확인 및 변경, 우측 프리뷰 패널 수동 토글 |
+| **좌측 사이드바** | 상단: 대화 세션 생성·이름 변경·전환·삭제 / 하단: 작업 폴더 문서(`.md`, `.html`, `.csv`) 탐색기 / 최하단: 설정 버튼 |
+| **중앙 채팅 영역** | 실시간 마크다운 스트리밍, 생성 중단(Stop), `@스킬` 자동완성, 도구 실행 상태 배지, MCP·스킬 승인 카드 |
+| **우측 라이브 프리뷰** | `.md` · `.html` · `.csv` 다중 탭 렌더링, 검색 위치 하이라이트 및 `[강조 지우기]` |
+
+---
+
+## 설정 모달 구성
+
+- **API 및 모델:** Gemini API 키, Tavily API 키, 모델 선택(`Hydrogen` / `Neon`)
+- **에이전트 및 토큰 제어:** 텍스트 대화 상한(`N`) 및 블록 트리밍 단위(`M`), 최대 Tool Calling 연속 횟수, 기본 작업 폴더 지정
+- **외부 MCP 서버 관리:** `stdio` 기반 외부 MCP 서버 JSON 등록 및 서버별 활성/비활성 토글·삭제
+- **스킬 관리:** 전역 `@스킬` 목록 조회, 활성/비활성 토글, 새 스킬 작성·편집·삭제
+
+---
+
+## 보안 및 데이터 처리
+
+- 모든 대화 세션과 메시지는 로컬 SQLite DB에 저장되며, API 키 및 설정 값은 로컬 앱 저장소에 보관됩니다.
+- 채팅으로 MCP 서버를 등록할 때 입력된 `env` 민감 키 및 토큰 값은 LLM 컨텍스트에서 격리되며, 대화 내역 및 실행 로그에서 `***`로 마스킹됩니다.
+- AI의 로컬 파일 읽기·쓰기·프리뷰 작업은 현재 선택된 작업 폴더 내부로만 제한됩니다.
+
+---
+
+## 기술 스택
+
+- **Desktop Framework:** Tauri 2.0
+- **Backend:** Rust (`tokio`, `reqwest`, `rusqlite`, `serde_json`, `encoding_rs`)
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS
