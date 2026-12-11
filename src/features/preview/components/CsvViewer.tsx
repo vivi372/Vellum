@@ -223,9 +223,6 @@ export const CsvViewer: React.FC<CsvViewerProps> = ({
           <span className="truncate">
             CSV TABLE PREVIEW · {relativePath || fileName}
           </span>
-          <span className="text-[var(--v-emerald,#047857)] shrink-0">
-            DIRECT RUST READ · NO AI
-          </span>
         </div>
       </div>
 

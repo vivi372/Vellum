@@ -86,7 +86,6 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
       <div className="max-w-2xl mx-auto">
         <div className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-[var(--v-muted)] mb-4 pb-2 border-b border-[var(--v-border)] flex items-center justify-between">
           <span>MARKDOWN PREVIEW · {fileName}</span>
-          <span>DIRECT RUST READ · NO AI</span>
         </div>
 
         {highlight ? (

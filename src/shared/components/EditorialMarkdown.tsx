@@ -6,10 +6,25 @@ interface EditorialMarkdownProps {
   content: string;
 }
 
+type MarkdownBlock =
+  | { type: "code"; lang: string; code: string }
+  | { type: "hr" }
+  | { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
+  | { type: "blockquote"; lines: string[] }
+  | { type: "table"; headers: string[]; rows: string[][] }
+  | { type: "list"; ordered: boolean; items: { indent: number; text: string }[] }
+  | { type: "paragraph"; text: string };
+
+const INLINE_TOKEN_RE =
+  /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\[[^\]]+\]\([^)]+\)|\*[^*\s][^*]*\*)/g;
+
 function renderInline(text: string): React.ReactNode[] {
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  const parts = text.split(INLINE_TOKEN_RE);
   return parts.map((part, idx) => {
-    if (part.startsWith("`") && part.endsWith("`")) {
+    if (!part) {
+      return null;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
       return (
         <code
           key={idx}
@@ -19,162 +34,322 @@ function renderInline(text: string): React.ReactNode[] {
         </code>
       );
     }
-    if (part.startsWith("**") && part.endsWith("**")) {
+    if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
       return (
         <strong key={idx} className="font-semibold text-[var(--v-ink)]">
-          {part.slice(2, -2)}
+          {renderInline(part.slice(2, -2))}
         </strong>
+      );
+    }
+    if (part.startsWith("~~") && part.endsWith("~~") && part.length >= 4) {
+      return (
+        <del key={idx} className="line-through text-[var(--v-muted)]">
+          {renderInline(part.slice(2, -2))}
+        </del>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length >= 3) {
+      return (
+        <em key={idx} className="italic">
+          {renderInline(part.slice(1, -1))}
+        </em>
+      );
+    }
+    const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+    if (linkMatch) {
+      return (
+        <a
+          key={idx}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noreferrer"
+          className="underline decoration-[var(--v-accent)] underline-offset-2 text-[var(--v-accent)] hover:opacity-80"
+        >
+          {linkMatch[1]}
+        </a>
       );
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
 }
 
-function renderMarkdownBlock(block: string, index: number): React.ReactNode {
-  const trimmed = block.trim();
+function isListLine(line: string): boolean {
+  return /^\s*(?:[-*+]|\d+\.)\s+/.test(line);
+}
+
+function isBlockStarter(lines: string[], idx: number): boolean {
+  const line = lines[idx] ?? "";
+  const trimmed = line.trim();
   if (!trimmed) {
-    return null;
+    return true;
   }
-
   if (trimmed.startsWith("```")) {
-    const lines = trimmed.split("\n");
-    const lang = lines[0].replace("```", "").trim() || "text";
-    const endSlice = lines[lines.length - 1] === "```" ? -1 : undefined;
-    const code = lines.slice(1, endSlice).join("\n");
-    return (
-      <div
-        key={index}
-        className="border border-[var(--v-border)] bg-[var(--v-subtle)] rounded-none overflow-hidden my-3"
-      >
-        <div className="px-3 py-1 border-b border-[var(--v-border)] flex items-center justify-between bg-[var(--v-canvas)]">
-          <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--v-muted)]">
-            {lang}
-          </span>
-        </div>
-        <pre className="p-3.5 overflow-x-auto font-mono text-[12.5px] leading-relaxed text-[var(--v-ink)]">
-          <code>{code}</code>
-        </pre>
-      </div>
-    );
+    return true;
   }
-
-  const lines = trimmed.split("\n");
+  if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+    return true;
+  }
+  if (/^#{1,4}\s+/.test(trimmed)) {
+    return true;
+  }
+  if (trimmed.startsWith(">")) {
+    return true;
+  }
+  if (isListLine(line)) {
+    return true;
+  }
   if (
     trimmed.includes("|") &&
-    lines.length >= 3 &&
-    lines[1].includes("---")
+    idx + 1 < lines.length &&
+    /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[idx + 1] ?? "")
   ) {
-    const rows = lines.map((r) =>
-      r
-        .split("|")
-        .map((c) => c.trim())
-        .filter(Boolean)
-    );
-    const headers = rows[0] ?? [];
-    const bodyRows = rows.slice(2);
-    return (
-      <div
-        key={index}
-        className="overflow-x-auto border border-[var(--v-border)] rounded-none bg-[var(--v-paper)] my-3"
-      >
-        <table className="w-full text-left border-collapse text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--v-border)] bg-[var(--v-canvas)]">
-              {headers.map((h, i) => (
-                <th
-                  key={i}
-                  className="px-3 py-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--v-muted)] font-medium"
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {bodyRows.map((row, rIdx) => (
-              <tr
-                key={rIdx}
-                className="border-b last:border-b-0 border-[var(--v-border)]"
-              >
-                {row.map((cell, cIdx) => (
-                  <td key={cIdx} className="px-3 py-2 text-[var(--v-ink)]">
-                    {renderInline(cell)}
-                  </td>
+    return true;
+  }
+  return false;
+}
+
+function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
+  const normalized = raw.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const blocks: MarkdownBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // 펜스 코드 블록
+    if (trimmed.startsWith("```")) {
+      const lang = trimmed.slice(3).trim() || "text";
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !(lines[i] ?? "").trim().startsWith("```")) {
+        codeLines.push(lines[i] ?? "");
+        i += 1;
+      }
+      if (i < lines.length) {
+        i += 1;
+      }
+      blocks.push({ type: "code", lang, code: codeLines.join("\n") });
+      continue;
+    }
+
+    // 구분선
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      blocks.push({ type: "hr" });
+      i += 1;
+      continue;
+    }
+
+    // 제목 (H1 ~ H4)
+    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      const level = headingMatch[1].length as 1 | 2 | 3 | 4;
+      blocks.push({ type: "heading", level, text: headingMatch[2] });
+      i += 1;
+      continue;
+    }
+
+    // 테이블
+    if (
+      trimmed.includes("|") &&
+      i + 1 < lines.length &&
+      /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1] ?? "")
+    ) {
+      const parseCells = (rowLine: string) =>
+        rowLine
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+      const headers = parseCells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && (lines[i] ?? "").includes("|") && (lines[i] ?? "").trim()) {
+        rows.push(parseCells(lines[i] ?? ""));
+        i += 1;
+      }
+      blocks.push({ type: "table", headers, rows });
+      continue;
+    }
+
+    // 인용문
+    if (trimmed.startsWith(">")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && (lines[i] ?? "").trim().startsWith(">")) {
+        quoteLines.push((lines[i] ?? "").trim().replace(/^>\s?/, ""));
+        i += 1;
+      }
+      blocks.push({ type: "blockquote", lines: quoteLines });
+      continue;
+    }
+
+    // 순서/비순서 목록 (들여쓰기 포함)
+    if (isListLine(line)) {
+      const firstOrdered = /^\s*\d+\.\s+/.test(line);
+      const items: { indent: number; text: string }[] = [];
+      while (i < lines.length && isListLine(lines[i] ?? "")) {
+        const cur = lines[i] ?? "";
+        const match = /^(\s*)(?:[-*+]|\d+\.)\s+(.*)$/.exec(cur);
+        if (match) {
+          items.push({
+            indent: Math.floor(match[1].length / 2),
+            text: match[2],
+          });
+        }
+        i += 1;
+      }
+      blocks.push({ type: "list", ordered: firstOrdered, items });
+      continue;
+    }
+
+    // 일반 문단
+    const paraLines: string[] = [];
+    while (i < lines.length && !isBlockStarter(lines, i)) {
+      paraLines.push(lines[i] ?? "");
+      i += 1;
+    }
+    if (paraLines.length > 0) {
+      blocks.push({ type: "paragraph", text: paraLines.join("\n") });
+    } else {
+      i += 1;
+    }
+  }
+
+  return blocks;
+}
+
+function renderBlock(block: MarkdownBlock, index: number): React.ReactNode {
+  switch (block.type) {
+    case "code":
+      return (
+        <div
+          key={index}
+          className="border border-[var(--v-border)] bg-[var(--v-subtle)] rounded-none overflow-hidden my-3"
+        >
+          <div className="px-3 py-1 border-b border-[var(--v-border)] flex items-center justify-between bg-[var(--v-canvas)]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--v-muted)]">
+              {block.lang}
+            </span>
+          </div>
+          <pre className="p-3.5 overflow-x-auto font-mono text-[12.5px] leading-relaxed text-[var(--v-ink)]">
+            <code>{block.code}</code>
+          </pre>
+        </div>
+      );
+    case "hr":
+      return <hr key={index} className="my-5 border-t border-[var(--v-border)]" />;
+    case "heading": {
+      if (block.level === 1) {
+        return (
+          <h1
+            key={index}
+            className="font-vellum-serif text-2xl font-normal tracking-[-0.02em] text-[var(--v-ink)] pb-2 border-b border-[var(--v-border)]"
+          >
+            {renderInline(block.text)}
+          </h1>
+        );
+      }
+      if (block.level === 2) {
+        return (
+          <h2
+            key={index}
+            className="font-vellum-serif text-lg font-medium tracking-[-0.01em] text-[var(--v-ink)] pt-2"
+          >
+            {renderInline(block.text)}
+          </h2>
+        );
+      }
+      if (block.level === 3) {
+        return (
+          <h3 key={index} className="text-[15.5px] font-semibold text-[var(--v-ink)] pt-1">
+            {renderInline(block.text)}
+          </h3>
+        );
+      }
+      return (
+        <h4 key={index} className="text-[14.5px] font-semibold text-[var(--v-ink)] pt-1">
+          {renderInline(block.text)}
+        </h4>
+      );
+    }
+    case "table":
+      return (
+        <div
+          key={index}
+          className="overflow-x-auto border border-[var(--v-border)] rounded-none bg-[var(--v-paper)] my-3"
+        >
+          <table className="w-full text-left border-collapse text-[13px]">
+            <thead>
+              <tr className="border-b border-[var(--v-border)] bg-[var(--v-canvas)]">
+                {block.headers.map((h, i) => (
+                  <th
+                    key={i}
+                    className="px-3 py-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--v-muted)] font-medium"
+                  >
+                    {renderInline(h)}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
+            </thead>
+            <tbody>
+              {block.rows.map((row, rIdx) => (
+                <tr key={rIdx} className="border-b last:border-b-0 border-[var(--v-border)]">
+                  {row.map((cell, cIdx) => (
+                    <td key={cIdx} className="px-3 py-2 text-[var(--v-ink)]">
+                      {renderInline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "blockquote":
+      return (
+        <blockquote
+          key={index}
+          className="border-l-2 border-[var(--v-ink)] pl-4 py-1.5 text-[14px] text-[var(--v-muted)] bg-[var(--v-subtle)]/70 rounded-none space-y-1"
+        >
+          {block.lines.map((line, lIdx) => (
+            <p key={lIdx}>{renderInline(line)}</p>
+          ))}
+        </blockquote>
+      );
+    case "list": {
+      const ListTag = block.ordered ? "ol" : "ul";
+      const listStyleClass = block.ordered ? "list-decimal" : "list-disc";
+      return (
+        <ListTag
+          key={index}
+          className={`space-y-1.5 pl-5 ${listStyleClass} marker:text-[var(--v-faint)]`}
+        >
+          {block.items.map((item, lIdx) => (
+            <li
+              key={lIdx}
+              className="pl-1"
+              style={item.indent > 0 ? { marginLeft: `${item.indent * 16}px` } : undefined}
+            >
+              {renderInline(item.text)}
+            </li>
+          ))}
+        </ListTag>
+      );
+    }
+    case "paragraph":
+      return (
+        <p key={index} className="whitespace-pre-line">
+          {renderInline(block.text)}
+        </p>
+      );
   }
-
-  if (trimmed.startsWith(">")) {
-    return (
-      <blockquote
-        key={index}
-        className="border-l-2 border-[var(--v-ink)] pl-4 py-1 text-[14px] text-[var(--v-muted)] bg-[var(--v-subtle)]/70 rounded-none"
-      >
-        {renderInline(trimmed.replace(/^>\s?/, ""))}
-      </blockquote>
-    );
-  }
-
-  if (trimmed.startsWith("# ")) {
-    return (
-      <h1
-        key={index}
-        className="font-vellum-serif text-2xl font-normal tracking-[-0.02em] text-[var(--v-ink)] pb-2 border-b border-[var(--v-border)]"
-      >
-        {trimmed.slice(2)}
-      </h1>
-    );
-  }
-
-  if (trimmed.startsWith("## ")) {
-    return (
-      <h2
-        key={index}
-        className="font-vellum-serif text-lg font-medium tracking-[-0.01em] text-[var(--v-ink)] pt-2"
-      >
-        {trimmed.slice(3)}
-      </h2>
-    );
-  }
-
-  if (trimmed.startsWith("### ")) {
-    return (
-      <h3
-        key={index}
-        className="text-[15px] font-semibold text-[var(--v-ink)] pt-1"
-      >
-        {trimmed.slice(4)}
-      </h3>
-    );
-  }
-
-  if (lines.every((l) => /^(-|\*|\d+\.)\s/.test(l.trim()))) {
-    const isOrdered = /^\d+\./.test(lines[0].trim());
-    const listStyleClass = isOrdered ? "list-decimal" : "list-disc";
-    return (
-      <ul
-        key={index}
-        className={`space-y-1.5 pl-5 ${listStyleClass} marker:text-[var(--v-faint)]`}
-      >
-        {lines.map((line, lIdx) => (
-          <li key={lIdx} className="pl-1">
-            {renderInline(line.trim().replace(/^(-|\*|\d+\.)\s+/, ""))}
-          </li>
-        ))}
-      </ul>
-    );
-  }
-
-  return (
-    <p key={index} className="whitespace-pre-line">
-      {renderInline(trimmed)}
-    </p>
-  );
 }
 
 /**
@@ -183,10 +358,10 @@ function renderMarkdownBlock(block: string, index: number): React.ReactNode {
 export const EditorialMarkdown: React.FC<EditorialMarkdownProps> = ({
   content,
 }) => {
-  const blocks = content.split("\n\n");
+  const blocks = parseMarkdownBlocks(content);
   return (
     <div className="space-y-4 text-[15px] leading-[1.75] text-[var(--v-ink)]">
-      {blocks.map((block, index) => renderMarkdownBlock(block, index))}
+      {blocks.map((block, index) => renderBlock(block, index))}
     </div>
   );
 };
