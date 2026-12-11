@@ -13,6 +13,10 @@ const GEMINI_CONNECT_TIMEOUT_SECS: u64 = 15;
 /// Gemini SSE 청크 수신 간 유휴 읽기 타임아웃 (초)
 const GEMINI_CHUNK_IDLE_TIMEOUT_SECS: u64 = 30;
 
+/// 일시적 과부하(429/5xx) 응답 시 최대 재시도 횟수 및 지수 백오프 대기 시간(초)
+const GEMINI_MAX_RETRIES: u32 = 3;
+const GEMINI_RETRY_BACKOFF_SECS: [u64; 3] = [1, 2, 4];
+
 /// Gemini SSE 응답에서 추출한 단일 `functionCall` 정보
 #[derive(Debug, Clone, PartialEq)]
 pub struct GeminiFunctionCall {
@@ -167,6 +171,11 @@ pub fn drain_sse_byte_lines<F>(
     );
 }
 
+/// 일시적 서버 과부하 또는 요청 제한(`429`, `500`, `502`, `503`, `504`) 상태 코드인지 판별합니다.
+pub fn is_retryable_status(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504)
+}
+
 /// HTTP 상태 코드와 본문을 검사해 API 키 오류 여부를 판별합니다.
 fn is_invalid_api_key_response(status: reqwest::StatusCode, body: &str) -> bool {
     if status.as_u16() == 401 || status.as_u16() == 403 {
@@ -210,60 +219,98 @@ where
         .build()
         .map_err(|e| AppError::ChatStreamInterrupted(format!("HTTP 클라이언트 생성 실패: {e}")))?;
 
-    let send_fut = tokio::time::timeout(
-        Duration::from_secs(GEMINI_CHUNK_IDLE_TIMEOUT_SECS),
-        client
-            .post(&url)
-            .header("x-goog-api-key", api_key)
-            .header("Content-Type", "application/json")
-            .json(payload)
-            .send(),
-    );
+    let mut response_opt: Option<reqwest::Response> = None;
+    for attempt in 0..=GEMINI_MAX_RETRIES {
+        let send_fut = tokio::time::timeout(
+            Duration::from_secs(GEMINI_CHUNK_IDLE_TIMEOUT_SECS),
+            client
+                .post(&url)
+                .header("x-goog-api-key", api_key)
+                .header("Content-Type", "application/json")
+                .json(payload)
+                .send(),
+        );
 
-    let mut response = tokio::select! {
-        biased;
-        _ = cancel_token.cancelled() => {
-            tracing::info!(
-                target: "vellum::clients::gemini",
-                elapsed_ms = started.elapsed().as_millis() as u64,
-                "Gemini SSE 연결 전 취소됨"
-            );
-            return Err(AppError::ChatStreamInterrupted("사용자에 의해 중단되었습니다.".to_string()));
-        }
-        res = send_fut => {
-            let inner = res.map_err(|_| {
-                AppError::ChatStreamInterrupted("Gemini API 응답 대기 시간이 초과되었습니다.".to_string())
-            })?;
-            inner.map_err(|e| {
-                tracing::error!(
+        let resp = tokio::select! {
+            biased;
+            _ = cancel_token.cancelled() => {
+                tracing::info!(
                     target: "vellum::clients::gemini",
                     elapsed_ms = started.elapsed().as_millis() as u64,
-                    "Gemini HTTP 요청 실패: {e}"
+                    "Gemini SSE 연결 전 취소됨"
                 );
-                AppError::ChatStreamInterrupted(format!("네트워크 요청 실패: {e}"))
-            })?
-        }
-    };
+                return Err(AppError::ChatStreamInterrupted("사용자에 의해 중단되었습니다.".to_string()));
+            }
+            res = send_fut => {
+                let inner = res.map_err(|_| {
+                    AppError::ChatStreamInterrupted("Gemini API 응답 대기 시간이 초과되었습니다.".to_string())
+                })?;
+                inner.map_err(|e| {
+                    tracing::error!(
+                        target: "vellum::clients::gemini",
+                        elapsed_ms = started.elapsed().as_millis() as u64,
+                        "Gemini HTTP 요청 실패: {e}"
+                    );
+                    AppError::ChatStreamInterrupted(format!("네트워크 요청 실패: {e}"))
+                })?
+            }
+        };
 
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
+        let status = resp.status();
+        if status.is_success() {
+            response_opt = Some(resp);
+            break;
+        }
+
+        let body = resp.text().await.unwrap_or_default();
         let preview: String = body.chars().take(200).collect();
-        tracing::error!(
-            target: "vellum::clients::gemini",
-            status = %status,
-            elapsed_ms = started.elapsed().as_millis() as u64,
-            "Gemini API 비정상 응답: {preview}"
-        );
         if is_invalid_api_key_response(status, &body) {
+            tracing::error!(
+                target: "vellum::clients::gemini",
+                status = %status,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "Gemini API 키 인증 오류: {preview}"
+            );
             return Err(AppError::ChatApiKeyMissing(format!(
                 "API 키 인증 실패 (HTTP {status})"
             )));
         }
+
+        if is_retryable_status(status) && attempt < GEMINI_MAX_RETRIES {
+            let wait_secs = GEMINI_RETRY_BACKOFF_SECS[attempt as usize];
+            tracing::warn!(
+                target: "vellum::clients::gemini",
+                status = %status,
+                attempt = attempt + 1,
+                max_retries = GEMINI_MAX_RETRIES,
+                wait_secs = wait_secs,
+                "Gemini API 일시적 과부하 응답으로 지수 백오프 재시도를 대기합니다: {preview}"
+            );
+            tokio::select! {
+                biased;
+                _ = cancel_token.cancelled() => {
+                    return Err(AppError::ChatStreamInterrupted("사용자에 의해 중단되었습니다.".to_string()));
+                }
+                _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+            }
+            continue;
+        }
+
+        tracing::error!(
+            target: "vellum::clients::gemini",
+            status = %status,
+            attempt = attempt + 1,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "Gemini API 비정상 응답: {preview}"
+        );
         return Err(AppError::ChatStreamInterrupted(format!(
             "Gemini API 오류 (HTTP {status}): {preview}"
         )));
     }
+
+    let mut response = response_opt.ok_or_else(|| {
+        AppError::ChatStreamInterrupted("Gemini API 응답을 수신하지 못했습니다.".to_string())
+    })?;
 
     let mut byte_buffer: Vec<u8> = Vec::new();
     let mut full_text = String::new();
