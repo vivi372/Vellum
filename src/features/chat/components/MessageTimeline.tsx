@@ -256,7 +256,7 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
         )}
 
         {!isLoadingInitial && !hasContent && (
-          <div className="py-16 sm:py-24 space-y-6">
+          <div className="py-16 sm:py-24 space-y-6 flex flex-col items-center text-center">
             <div className="space-y-3">
               <div className="font-mono text-[11px] uppercase tracking-[0.06em] text-[var(--v-muted)]">
                 LOCAL WORKBENCH · READY
@@ -266,7 +266,7 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
                 <br />
                 정리해 볼까요?
               </h1>
-              <p className="text-[14.5px] text-[var(--v-muted)] max-w-lg leading-relaxed">
+              <p className="text-[14.5px] text-[var(--v-muted)] max-w-lg mx-auto leading-relaxed">
                 현재 활성 경로{" "}
                 <code className="font-mono text-[12.5px] text-[var(--v-ink)] bg-[var(--v-subtle)] px-1.5 py-0.5 border border-[var(--v-border)] rounded-none">
                   {displayWorkspace}
@@ -279,7 +279,7 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 max-w-xl">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 w-full max-w-2xl mx-auto text-left">
               {STARTER_PROMPTS.map((item) => (
                 <button
                   key={item.title}

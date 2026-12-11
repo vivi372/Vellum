@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
 .vellum-theme-root[data-theme="light"] {
   --v-canvas: #FAFAF9;
   --v-paper: #FFFFFF;
