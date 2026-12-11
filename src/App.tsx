@@ -32,6 +32,13 @@ import { TAURI_EVENTS } from "./shared/constants/events";
 import { useTauriEvent } from "./shared/hooks/useTauriEvent";
 import type { InvokeError } from "./shared/types/ipc";
 
+function maskInlineSecretTokens(text: string): string {
+  return text.replace(
+    /\b(?:github_pat_|ghp_|gho_|ghu_|ghs_|AIza|tvly-|sk-|xoxb-|xoxp-)[A-Za-z0-9_.-]{8,}/g,
+    "***"
+  );
+}
+
 function runSafely(promise: Promise<unknown>): void {
   void promise.catch(() => undefined);
 }
@@ -95,9 +102,17 @@ function App() {
   const {
     servers: externalMcpServers,
     connecting: mcpConnecting,
+    refreshServers: refreshMcpServers,
     connectServer: connectMcpServer,
     toggleServer: toggleMcpServer,
-  } = useExternalMcp();
+  } = useExternalMcp([], true);
+
+  // 설정 모달 열림 시 최신 외부 MCP 서버 목록 동기화
+  useEffect(() => {
+    if (isSettingsOpen) {
+      runSafely(refreshMcpServers());
+    }
+  }, [isSettingsOpen, refreshMcpServers]);
 
   const {
     skills,
@@ -215,7 +230,8 @@ function App() {
     }
     runSafely(loadInitial());
     runSafely(refreshSessions());
-  }, [activeSessionId, loadInitial, refreshSessions]);
+    runSafely(refreshMcpServers());
+  }, [activeSessionId, loadInitial, refreshMcpServers, refreshSessions]);
 
   const handleStreamError = useCallback(() => {
     const provisionalId = provisionalSessionIdRef.current;
@@ -271,7 +287,7 @@ function App() {
           id: `local-user-${Date.now()}`,
           sessionId: targetId,
           role: "user",
-          content: pending.message,
+          content: maskInlineSecretTokens(pending.message),
           toolMeta: null,
           createdAt: Date.now(),
         });
@@ -390,7 +406,7 @@ function App() {
         id: `local-user-${Date.now()}`,
         sessionId: activeSessionId,
         role: "user",
-        content: text,
+        content: maskInlineSecretTokens(text),
         toolMeta: null,
         createdAt: Date.now(),
       });

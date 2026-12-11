@@ -188,3 +188,30 @@ pub async fn resolve_mcp_approval(
     .instrument(span)
     .await
 }
+
+/// 등록된 외부 MCP 서버 목록과 활성 도구 상태를 조회하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn get_mcp_servers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    trace_id: Option<String>,
+) -> Result<Vec<McpServerStatusResponse>, AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!("ipc_get_mcp_servers", trace_id = %tid);
+
+    async move {
+        let started = Instant::now();
+        let result = service::get_mcp_servers(&app, &state).await;
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "get_mcp_servers 완료"
+        );
+        result
+    }
+    .instrument(span)
+    .await
+}

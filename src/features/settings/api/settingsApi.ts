@@ -30,6 +30,11 @@ export async function connectMcpServer(
   });
 }
 
+/** 등록된 외부 stdio MCP 서버 목록과 활성 도구 상태를 조회합니다. */
+export async function getMcpServers(): Promise<McpServerStatusResponse[]> {
+  return invokeCommand<McpServerStatusResponse[]>("get_mcp_servers");
+}
+
 /** 등록된 외부 stdio MCP 서버를 활성화하거나 중지합니다. */
 export async function toggleMcpServer(
   request: ToggleMcpServerRequest

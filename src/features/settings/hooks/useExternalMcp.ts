@@ -1,7 +1,11 @@
 // 외부 stdio MCP 서버 연결 및 활성화/비활성화 상태 관리 훅
 
-import { useCallback, useState } from "react";
-import { connectMcpServer, toggleMcpServer } from "../api/settingsApi";
+import { useCallback, useEffect, useState } from "react";
+import {
+  connectMcpServer,
+  getMcpServers,
+  toggleMcpServer,
+} from "../api/settingsApi";
 import { parseAndValidateMcpConfigJson } from "../helpers/mcpConfigHelper";
 import type {
   ConnectMcpServerRequest,
@@ -12,6 +16,7 @@ export interface UseExternalMcpResult {
   servers: McpServerStatusResponse[];
   connecting: boolean;
   error: string | null;
+  refreshServers: () => Promise<void>;
   connectServer: (
     request: ConnectMcpServerRequest
   ) => Promise<McpServerStatusResponse | null>;
@@ -28,12 +33,30 @@ export interface UseExternalMcpResult {
  * 외부 stdio MCP 서버 목록과 연결/토글 동작을 관리하는 커스텀 훅입니다.
  */
 export function useExternalMcp(
-  initialServers: McpServerStatusResponse[] = []
+  initialServers: McpServerStatusResponse[] = [],
+  autoLoad = false
 ): UseExternalMcpResult {
   const [servers, setServers] =
     useState<McpServerStatusResponse[]>(initialServers);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const refreshServers = useCallback(async (): Promise<void> => {
+    try {
+      const list = await getMcpServers();
+      if (Array.isArray(list)) {
+        setServers(list);
+      }
+    } catch {
+      // 초기/백그라운드 동기화 실패 시 기존 목록 유지
+    }
+  }, []);
+
+  useEffect(() => {
+    if (autoLoad && initialServers.length === 0) {
+      void refreshServers();
+    }
+  }, [autoLoad, initialServers.length, refreshServers]);
 
   const upsertServer = useCallback((status: McpServerStatusResponse) => {
     setServers((prev) => {
@@ -121,6 +144,7 @@ export function useExternalMcp(
     servers,
     connecting,
     error,
+    refreshServers,
     connectServer,
     connectFromJson,
     toggleServer,

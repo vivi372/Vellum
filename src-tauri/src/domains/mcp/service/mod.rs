@@ -440,3 +440,42 @@ pub async fn request_and_wait_mcp_approval(
     );
     Ok(McpApprovalOutcome::Approved(status))
 }
+
+/// 저장된 외부 MCP 서버 목록과 현재 활성 프로세스 도구 상태를 병합해 반환합니다.
+#[tracing::instrument(skip(app, state))]
+pub async fn get_mcp_servers(
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<Vec<McpServerStatusResponse>, AppError> {
+    let saved_configs = repository::load_mcp_servers(app)?;
+    let active = state.mcp_servers.lock().await;
+    let mut results: Vec<McpServerStatusResponse> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for cfg in saved_configs {
+        seen.insert(cfg.server_name.clone());
+        let active_tools = active
+            .get(&cfg.server_name)
+            .map(|srv| srv.tools.iter().map(|t| t.name.clone()).collect())
+            .unwrap_or_default();
+        let is_active = active.contains_key(&cfg.server_name);
+        results.push(McpServerStatusResponse {
+            server_name: cfg.server_name,
+            enabled: cfg.enabled && is_active,
+            tools: active_tools,
+        });
+    }
+
+    for (name, srv) in active.iter() {
+        if seen.insert(name.clone()) {
+            results.push(McpServerStatusResponse {
+                server_name: name.clone(),
+                enabled: true,
+                tools: srv.tools.iter().map(|t| t.name.clone()).collect(),
+            });
+        }
+    }
+
+    results.sort_by(|a, b| a.server_name.cmp(&b.server_name));
+    Ok(results)
+}
