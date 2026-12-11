@@ -6,13 +6,19 @@ interface EditorialMarkdownProps {
   content: string;
 }
 
+interface ListItemData {
+  indent: number;
+  ordered: boolean;
+  text: string;
+}
+
 type MarkdownBlock =
   | { type: "code"; lang: string; code: string }
   | { type: "hr" }
   | { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
   | { type: "blockquote"; lines: string[] }
   | { type: "table"; headers: string[]; rows: string[][] }
-  | { type: "list"; ordered: boolean; items: { indent: number; text: string }[] }
+  | { type: "list"; items: ListItemData[] }
   | { type: "paragraph"; text: string };
 
 const INLINE_TOKEN_RE =
@@ -190,22 +196,22 @@ function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
       continue;
     }
 
-    // 순서/비순서 목록 (들여쓰기 포함)
+    // 순서/비순서 목록 (들여쓰기 및 항목별 ordered/unordered 구분 보존)
     if (isListLine(line)) {
-      const firstOrdered = /^\s*\d+\.\s+/.test(line);
-      const items: { indent: number; text: string }[] = [];
+      const items: ListItemData[] = [];
       while (i < lines.length && isListLine(lines[i] ?? "")) {
         const cur = lines[i] ?? "";
-        const match = /^(\s*)(?:[-*+]|\d+\.)\s+(.*)$/.exec(cur);
+        const match = /^(\s*)(?:([-*+])|(\d+)\.)\s+(.*)$/.exec(cur);
         if (match) {
           items.push({
             indent: Math.floor(match[1].length / 2),
-            text: match[2],
+            ordered: Boolean(match[3]),
+            text: match[4],
           });
         }
         i += 1;
       }
-      blocks.push({ type: "list", ordered: firstOrdered, items });
+      blocks.push({ type: "list", items });
       continue;
     }
 
@@ -223,6 +229,92 @@ function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
   }
 
   return blocks;
+}
+
+function renderNestedList(
+  items: ListItemData[],
+  keyPrefix: string,
+  isNested = false
+): React.ReactNode {
+  if (items.length === 0) {
+    return null;
+  }
+
+  const baseIndent = Math.min(...items.map((item) => item.indent));
+  const groups: {
+    ordered: boolean;
+    entries: { item: ListItemData; children: ListItemData[] }[];
+  }[] = [];
+
+  let i = 0;
+  while (i < items.length) {
+    const cur = items[i];
+    if (cur.indent > baseIndent) {
+      // 상위 항목 없이 들여쓰기된 경우 현재 레벨로 정규화
+      const childRun: ListItemData[] = [];
+      while (i < items.length && items[i].indent > baseIndent) {
+        childRun.push(items[i]);
+        i += 1;
+      }
+      const lastGroup = groups[groups.length - 1];
+      if (lastGroup && lastGroup.entries.length > 0) {
+        lastGroup.entries[lastGroup.entries.length - 1].children.push(...childRun);
+      } else {
+        groups.push({
+          ordered: childRun[0].ordered,
+          entries: [{ item: childRun[0], children: childRun.slice(1) }],
+        });
+      }
+      continue;
+    }
+
+    const children: ListItemData[] = [];
+    let j = i + 1;
+    while (j < items.length && items[j].indent > baseIndent) {
+      children.push(items[j]);
+      j += 1;
+    }
+
+    const lastGroup = groups[groups.length - 1];
+    if (lastGroup && lastGroup.ordered === cur.ordered) {
+      lastGroup.entries.push({ item: cur, children });
+    } else {
+      groups.push({ ordered: cur.ordered, entries: [{ item: cur, children }] });
+    }
+    i = j;
+  }
+
+  return (
+    <>
+      {groups.map((group, gIdx) => {
+        const ListTag = group.ordered ? "ol" : "ul";
+        const listStyleClass = group.ordered
+          ? "list-decimal"
+          : isNested
+            ? "list-[circle]"
+            : "list-disc";
+        const spacingClass = isNested ? "mt-1.5 space-y-1 pl-5" : "space-y-1.5 pl-5";
+        return (
+          <ListTag
+            key={`${keyPrefix}-g-${gIdx}`}
+            className={`${spacingClass} ${listStyleClass} marker:text-[var(--v-faint)]`}
+          >
+            {group.entries.map((entry, eIdx) => (
+              <li key={`${keyPrefix}-e-${gIdx}-${eIdx}`} className="pl-1">
+                {renderInline(entry.item.text)}
+                {entry.children.length > 0 &&
+                  renderNestedList(
+                    entry.children,
+                    `${keyPrefix}-${gIdx}-${eIdx}`,
+                    true
+                  )}
+              </li>
+            ))}
+          </ListTag>
+        );
+      })}
+    </>
+  );
 }
 
 function renderBlock(block: MarkdownBlock, index: number): React.ReactNode {
@@ -323,26 +415,12 @@ function renderBlock(block: MarkdownBlock, index: number): React.ReactNode {
           ))}
         </blockquote>
       );
-    case "list": {
-      const ListTag = block.ordered ? "ol" : "ul";
-      const listStyleClass = block.ordered ? "list-decimal" : "list-disc";
+    case "list":
       return (
-        <ListTag
-          key={index}
-          className={`space-y-1.5 pl-5 ${listStyleClass} marker:text-[var(--v-faint)]`}
-        >
-          {block.items.map((item, lIdx) => (
-            <li
-              key={lIdx}
-              className="pl-1"
-              style={item.indent > 0 ? { marginLeft: `${item.indent * 16}px` } : undefined}
-            >
-              {renderInline(item.text)}
-            </li>
-          ))}
-        </ListTag>
+        <React.Fragment key={index}>
+          {renderNestedList(block.items, `list-${index}`)}
+        </React.Fragment>
       );
-    }
     case "paragraph":
       return (
         <p key={index} className="whitespace-pre-line">
