@@ -298,9 +298,18 @@ describe("App Unit 6 UI 바인딩", () => {
     await waitFor(() => {
       expect(screen.getByText("CHAT_MODAL_API_KEY_MISSING")).toBeTruthy();
     });
-    // 오류 시 입력창 내용 보존 및 유령 메시지 미생성 확인
+    // 오류 시 입력창 내용 보존, 유령 메시지 미생성 및 임시 세션 롤백 확인
     expect(textarea.value).toBe("첫 질문");
     expect(screen.queryByText("YOU")).toBeNull();
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        "delete_session",
+        expect.objectContaining({ sessionId: "s-new" })
+      );
+      expect(
+        screen.getByText("대화가 없습니다. 새 대화를 시작하세요.")
+      ).toBeTruthy();
+    });
   });
 
   it("빈 세션에서 첫 메시지 전송 성공 시 get_messages 빈 응답 이후에도 사용자 메시지·STOP 버튼·chat:chunk가 유지된다", async () => {

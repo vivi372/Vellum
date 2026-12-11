@@ -55,6 +55,7 @@ function App() {
 
   const chatInputRef = useRef<ChatInputHandle | null>(null);
   const pendingSendRef = useRef<PendingSendItem | null>(null);
+  const provisionalSessionIdRef = useRef<string | null>(null);
 
   // Google Fonts 에디토리얼 타이포그래피 로드
   useEffect(() => {
@@ -202,13 +203,25 @@ function App() {
   } = useMessagePagination(activeSessionId, 20);
 
   const handleStreamDone = useCallback(() => {
+    if (
+      provisionalSessionIdRef.current &&
+      provisionalSessionIdRef.current === activeSessionId
+    ) {
+      provisionalSessionIdRef.current = null;
+    }
     runSafely(loadInitial());
     runSafely(refreshSessions());
-  }, [loadInitial, refreshSessions]);
+  }, [activeSessionId, loadInitial, refreshSessions]);
 
   const handleStreamError = useCallback(() => {
+    const provisionalId = provisionalSessionIdRef.current;
+    if (provisionalId && provisionalId === activeSessionId) {
+      provisionalSessionIdRef.current = null;
+      runSafely(removeSession(provisionalId));
+      return;
+    }
     runSafely(loadInitial());
-  }, [loadInitial]);
+  }, [activeSessionId, loadInitial, removeSession]);
 
   const {
     streamingText,
@@ -223,6 +236,17 @@ function App() {
     onStreamDone: handleStreamDone,
     onStreamError: handleStreamError,
   });
+
+  // 첫 응답 청크 또는 도구 상태가 도착하면 임시 세션 확정
+  useEffect(() => {
+    if (
+      provisionalSessionIdRef.current &&
+      provisionalSessionIdRef.current === activeSessionId &&
+      (streamingText.length > 0 || toolStatuses.length > 0)
+    ) {
+      provisionalSessionIdRef.current = null;
+    }
+  }, [activeSessionId, streamingText, toolStatuses]);
 
   // 빈 상태에서 새 세션 생성 및 초기 get_messages 완료 후 보류된 전송을 안전하게 실행
   useEffect(() => {
@@ -249,8 +273,15 @@ function App() {
         });
         pending.resolve();
       })
-      .catch(pending.reject);
-  }, [activeSessionId, isLoadingInitial, appendMessage, sendMessage]);
+      .catch((err) => {
+        // 최초 대화 전송 단계에서 즉시 오류가 발생하면 방금 생성한 빈 세션을 롤백
+        if (provisionalSessionIdRef.current === targetId) {
+          provisionalSessionIdRef.current = null;
+          runSafely(removeSession(targetId));
+        }
+        pending.reject(err);
+      });
+  }, [activeSessionId, isLoadingInitial, appendMessage, removeSession, sendMessage]);
 
   const {
     pendingApprovals,
@@ -285,6 +316,7 @@ function App() {
 
   const handleCreateSession = useCallback(() => {
     initialSessionSelectedRef.current = true;
+    provisionalSessionIdRef.current = null;
     selectSession(null);
     setSidebarOpenMobile(false);
     chatInputRef.current?.focus();
@@ -330,6 +362,7 @@ function App() {
                 return;
               }
               if (pendingSendRef.current) {
+                provisionalSessionIdRef.current = created.id;
                 pendingSendRef.current.sessionId = created.id;
               }
             })

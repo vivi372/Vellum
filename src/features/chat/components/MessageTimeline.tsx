@@ -55,17 +55,17 @@ const TimelineMessageItem: React.FC<TimelineMessageItemProps> = ({
 
   if (msg.role === "user") {
     return (
-      <article className="mb-6">
-        <div className="pb-5 border-b border-[var(--v-border)]">
-          <div className="flex items-center justify-between mb-2">
-            <span className="font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--v-muted)]">
-              YOU
-            </span>
+      <article className="mb-6 flex justify-end">
+        <div className="max-w-[78%] rounded-xl border border-[var(--v-border)] bg-[var(--v-surface)] px-4 py-3">
+          <div className="flex items-center justify-end gap-2.5 mb-1.5">
             <span className="font-mono text-[10.5px] text-[var(--v-muted)]">
               {formattedTime}
             </span>
+            <span className="font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--v-muted)]">
+              YOU
+            </span>
           </div>
-          <div className="text-[15px] font-medium leading-[1.7] text-[var(--v-ink)] whitespace-pre-wrap max-w-[68ch]">
+          <div className="text-[15px] font-medium leading-[1.7] text-[var(--v-ink)] whitespace-pre-wrap text-left">
             {msg.content}
           </div>
         </div>
@@ -99,7 +99,7 @@ const TimelineMessageItem: React.FC<TimelineMessageItemProps> = ({
       <div className="py-2">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <VellumMark className="w-3.5 h-3.5" darkMode={darkMode} />
+            <VellumMark className="w-4 h-4 shrink-0" darkMode={darkMode} />
             <span className="font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--v-ink)]">
               VELLUM
             </span>
@@ -324,7 +324,7 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
                 <div className="py-2">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <VellumMark className="w-3.5 h-3.5" darkMode={darkMode} />
+                      <VellumMark className="w-4 h-4 shrink-0" darkMode={darkMode} />
                       <span className="font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--v-ink)]">
                         VELLUM
                       </span>
