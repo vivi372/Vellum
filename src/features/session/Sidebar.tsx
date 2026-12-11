@@ -155,31 +155,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, []);
 
-  const handleExplorerRootDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!e.dataTransfer.types.includes("application/x-vellum-path")) {
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    if (!isRootMoveOver) {
-      setIsRootMoveOver(true);
-    }
-  };
-
-  const handleExplorerRootDragLeave = () => {
-    setIsRootMoveOver(false);
-  };
-
-  const handleExplorerRootDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    const sourcePath = e.dataTransfer.getData("application/x-vellum-path");
-    setIsRootMoveOver(false);
-    if (!sourcePath) {
-      return;
-    }
-    e.preventDefault();
-    onMoveWorkspaceItem?.(sourcePath, null);
-  };
-
   const mobileClass = isOpenMobile
     ? "translate-x-0"
     : "-translate-x-full md:translate-x-0";
@@ -267,9 +242,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* 하단 아코디언: 작업 폴더 탐색기 */}
         <div
           ref={explorerContainerRef}
-          onDragOver={handleExplorerRootDragOver}
-          onDragLeave={handleExplorerRootDragLeave}
-          onDrop={handleExplorerRootDrop}
+          data-drop-explorer-root="true"
           className={`relative flex flex-col min-h-0 border-t border-[var(--v-border)] ${explorerFlexClass} ${
             isRootMoveOver || isExternalDragOver
               ? "ring-2 ring-inset ring-[var(--v-accent)] bg-[var(--v-accent)]/5"
@@ -340,6 +313,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onInsertPath={onInsertPath}
                 onDeleteItem={onDeleteWorkspaceItem}
                 onMoveItem={onMoveWorkspaceItem}
+                onRootDropHighlightChange={setIsRootMoveOver}
               />
             </div>
           )}
