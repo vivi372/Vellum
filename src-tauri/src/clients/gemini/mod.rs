@@ -10,8 +10,11 @@ use crate::shared::utils::mask_sensitive;
 /// Gemini HTTP 연결 타임아웃 (초)
 const GEMINI_CONNECT_TIMEOUT_SECS: u64 = 15;
 
+/// Gemini 초기 응답 헤더 수신 대기 타임아웃 (초 — thinking 모델 대용량 생성 대응)
+const GEMINI_RESPONSE_WAIT_TIMEOUT_SECS: u64 = 120;
+
 /// Gemini SSE 청크 수신 간 유휴 읽기 타임아웃 (초)
-const GEMINI_CHUNK_IDLE_TIMEOUT_SECS: u64 = 30;
+const GEMINI_CHUNK_IDLE_TIMEOUT_SECS: u64 = 90;
 
 /// 일시적 과부하(429/5xx) 응답 시 최대 재시도 횟수 및 지수 백오프 대기 시간(초)
 const GEMINI_MAX_RETRIES: u32 = 3;
@@ -222,7 +225,7 @@ where
     let mut response_opt: Option<reqwest::Response> = None;
     for attempt in 0..=GEMINI_MAX_RETRIES {
         let send_fut = tokio::time::timeout(
-            Duration::from_secs(GEMINI_CHUNK_IDLE_TIMEOUT_SECS),
+            Duration::from_secs(GEMINI_RESPONSE_WAIT_TIMEOUT_SECS),
             client
                 .post(&url)
                 .header("x-goog-api-key", api_key)

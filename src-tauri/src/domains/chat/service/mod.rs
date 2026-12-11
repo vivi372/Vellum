@@ -962,6 +962,28 @@ pub async fn send_chat_message(
 
             if let Some(err) = loop_error {
                 let invoke_err = err.to_invoke_error();
+                if !cancel_token.is_cancelled() {
+                    let error_reply = format!(
+                        "⚠️ 요청을 처리하는 중 오류가 발생했습니다.\n\n- **오류 코드:** `{}`\n- **상세 원인:** {}\n\n잠시 후 다시 시도하거나, 작업 범위가 큰 경우 단계별로 나누어 요청해 주세요.",
+                        invoke_err.code, invoke_err.message
+                    );
+                    let db_clone = db.clone();
+                    let sid_clone = sid_for_task.clone();
+                    let blocking_err_span = tracing::Span::current();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _guard = blocking_err_span.enter();
+                        save_turn_completion(
+                            &db_clone,
+                            &sid_clone,
+                            &user_msg_id,
+                            &user_msg_content,
+                            &tool_logs,
+                            &error_reply,
+                            &captured_secrets,
+                        )
+                    })
+                    .await;
+                }
                 let _ = app.emit(
                     "chat:error",
                     ChatErrorEvent {
