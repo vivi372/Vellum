@@ -18,7 +18,12 @@ use crate::shared::state::AppState;
 pub async fn get_settings(app: &AppHandle, trace_id: &str) -> Result<AppSettings, AppError> {
     let started_at = Instant::now();
     let raw = repository::load_raw_settings(app, trace_id)?;
-    let resolved = resolve_settings_from_raw(raw);
+    let mut resolved = resolve_settings_from_raw(raw);
+    if resolved.default_workspace_path.trim().is_empty()
+        && let Some(fallback_dir) = crate::shared::store::resolve_documents_vellum_dir(app)
+    {
+        resolved.default_workspace_path = fallback_dir;
+    }
     let masked = mask_settings_for_frontend(resolved);
     let elapsed_ms = started_at.elapsed().as_millis();
 

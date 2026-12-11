@@ -176,7 +176,7 @@ export const WorkspaceExplorerTree: React.FC<WorkspaceExplorerTreeProps> = ({
 }) => {
   if (nodes.length === 0 && depth === 0) {
     return (
-      <div className="px-3 py-3 font-mono text-[11px] text-[var(--v-muted)]">
+      <div className="px-3 py-3 font-vellum-sans text-[12px] leading-relaxed text-[var(--v-muted)]">
         표시할 .md / .html / .csv 문서가 없습니다.
       </div>
     );

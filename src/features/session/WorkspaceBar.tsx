@@ -1,58 +1,75 @@
-// 상단 글로벌 Workspace & Telemetry 바 컴포넌트
+// 상단 글로벌 Workspace & Telemetry 커스텀 타이틀바 컴포넌트
 
 import type React from "react";
 import { useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Folder,
   Menu,
+  Minus,
   Moon,
   PanelRight,
   PanelRightClose,
+  Square,
   Sun,
+  X,
 } from "lucide-react";
 import { VellumLogo, VellumMark } from "../../shared/components/VellumBrand";
-import { shortenWorkspacePath } from "./helpers/pathHelper";
 
 interface WorkspaceBarProps {
   darkMode: boolean;
-  workspacePath: string | null;
   modelName: string;
   cachedContentTokenCount: number;
   contextLimitN: number;
   contextTrimBlockM: number;
   previewOpen: boolean;
   previewTabCount: number;
-  isPickingWorkspace?: boolean;
   onToggleSidebarMobile: () => void;
   onToggleDarkMode: () => void;
-  onPickWorkspace: () => void;
   onTogglePreview: () => void;
 }
 
 /**
- * 상단 글로벌 헤더(활성 작업 폴더 표시·변경, 모델·캐시 지표, 프리뷰 패널 토글)입니다.
+ * 상단 글로벌 커스텀 타이틀바(드래그 이동, 테마 전환, 모델·캐시 지표, 프리뷰 토글, 창 제어)입니다.
  */
 export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
   darkMode,
-  workspacePath,
   modelName,
   cachedContentTokenCount,
   contextLimitN,
   contextTrimBlockM,
   previewOpen,
   previewTabCount,
-  isPickingWorkspace = false,
   onToggleSidebarMobile,
   onToggleDarkMode,
-  onPickWorkspace,
   onTogglePreview,
 }) => {
   const [cachePopoverOpen, setCachePopoverOpen] = useState(false);
 
-  const shortWorkspace = workspacePath
-    ? shortenWorkspacePath(workspacePath, 34)
-    : "작업 폴더 미지정";
   const shortModel = modelName.includes("Neon") ? "Neon" : "Hydrogen";
+
+  const handleMinimize = () => {
+    try {
+      void getCurrentWindow().minimize();
+    } catch {
+      // 브라우저 테스트 등 Tauri 런타임 외부 환경에서는 무시합니다.
+    }
+  };
+
+  const handleToggleMaximize = () => {
+    try {
+      void getCurrentWindow().toggleMaximize();
+    } catch {
+      // 브라우저 테스트 등 Tauri 런타임 외부 환경에서는 무시합니다.
+    }
+  };
+
+  const handleCloseWindow = () => {
+    try {
+      void getCurrentWindow().close();
+    } catch {
+      // 브라우저 테스트 등 Tauri 런타임 외부 환경에서는 무시합니다.
+    }
+  };
 
   const previewBtnClass = previewOpen
     ? "bg-[var(--v-btn-primary-bg)] text-[var(--v-btn-primary-text)] border-[var(--v-btn-primary-bg)]"
@@ -63,9 +80,15 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
     : "bg-[var(--v-subtle)] text-[var(--v-ink)]";
 
   return (
-    <header className="h-11 bg-[var(--v-canvas)] border-b border-[var(--v-border)] px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 z-30">
-      {/* 좌측: 모바일 사이드바 토글 + 브랜드 + 활성 작업 폴더 배지 */}
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header
+      data-tauri-drag-region
+      className="h-11 bg-[var(--v-canvas)] border-b border-[var(--v-border)] pl-3 sm:pl-4 pr-0 flex items-center justify-between gap-3 shrink-0 z-30 select-none"
+    >
+      {/* 좌측: 모바일 사이드바 토글 + 브랜드 + 드래그 영역 */}
+      <div
+        data-tauri-drag-region
+        className="flex-1 flex items-center gap-2.5 min-w-0 h-full"
+      >
         <button
           type="button"
           onClick={onToggleSidebarMobile}
@@ -75,24 +98,13 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
           <Menu className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center shrink-0">
+        <div data-tauri-drag-region className="flex items-center shrink-0">
           <VellumMark className="w-4 h-4 sm:hidden" darkMode={darkMode} />
           <VellumLogo
             className="hidden sm:block h-8 w-auto"
             darkMode={darkMode}
           />
         </div>
-
-        <button
-          type="button"
-          onClick={onPickWorkspace}
-          disabled={isPickingWorkspace}
-          title={workspacePath ?? "작업 폴더 선택"}
-          className="flex items-center gap-1.5 px-2 py-1 bg-[var(--v-paper)] border border-[var(--v-border)] hover:border-[var(--v-border-hover)] hover:bg-[var(--v-subtle)]/60 rounded-none font-mono text-[11px] text-[var(--v-ink)] min-w-0 max-w-[260px] transition-colors duration-150"
-        >
-          <Folder className="w-3.5 h-3.5 text-[var(--v-muted)] shrink-0" />
-          <span className="truncate">{shortWorkspace}</span>
-        </button>
       </div>
 
       {/* 우측: 테마 토글 + 모델 배지 + 캐시 텔레메트리 + 프리뷰 패널 토글 */}
@@ -181,6 +193,37 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
             </span>
           )}
         </button>
+
+        {/* 커스텀 타이틀바 창 제어 버튼 */}
+        <div className="flex items-center h-11 ml-1 border-l border-[var(--v-border)]">
+          <button
+            type="button"
+            onClick={handleMinimize}
+            className="h-full w-10 flex items-center justify-center text-[var(--v-muted)] hover:text-[var(--v-ink)] hover:bg-[var(--v-subtle)] transition-colors duration-150"
+            aria-label="창 최소화"
+            title="최소화"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleMaximize}
+            className="h-full w-10 flex items-center justify-center text-[var(--v-muted)] hover:text-[var(--v-ink)] hover:bg-[var(--v-subtle)] transition-colors duration-150"
+            aria-label="창 최대화 또는 복원"
+            title="최대화/복원"
+          >
+            <Square className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={handleCloseWindow}
+            className="h-full w-10 flex items-center justify-center text-[var(--v-muted)] hover:text-white hover:bg-[#DC2626] transition-colors duration-150"
+            aria-label="창 닫기"
+            title="닫기"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
     </header>
   );

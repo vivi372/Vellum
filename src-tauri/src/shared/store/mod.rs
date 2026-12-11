@@ -1,5 +1,5 @@
 use serde_json::Value;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
 use crate::shared::error::AppError;
@@ -72,13 +72,25 @@ pub fn read_trimmed_string(
         .filter(|s| !s.is_empty())
 }
 
+/// 고정 기본 작업 폴더(`Documents/Vellum`) 경로를 계산하고 필요 시 디렉토리를 생성합니다.
+pub fn resolve_documents_vellum_dir(app: &AppHandle) -> Option<String> {
+    let doc_dir = app.path().document_dir().ok()?;
+    let vellum_dir = doc_dir.join("Vellum");
+    if !vellum_dir.exists() && std::fs::create_dir_all(&vellum_dir).is_err() {
+        return None;
+    }
+    Some(vellum_dir.to_string_lossy().to_string())
+}
+
 /// `tauri-plugin-store`에서 기본 작업 폴더 경로(`default_workspace_path`)를 조회합니다.
+/// 미설정 또는 빈 값인 경우 `Documents/Vellum` 고정 기본 폴더를 반환합니다.
 pub fn get_default_workspace_path(app: &AppHandle) -> Result<Option<String>, AppError> {
     let store = app
         .store(STORE_FILE_NAME)
         .map_err(|e| AppError::StoreReadFailed(e.to_string()))?;
 
-    Ok(read_trimmed_string(&store, KEY_DEFAULT_WORKSPACE_PATH))
+    Ok(read_trimmed_string(&store, KEY_DEFAULT_WORKSPACE_PATH)
+        .or_else(|| resolve_documents_vellum_dir(app)))
 }
 
 /// `tauri-plugin-store`에서 Tavily API 키(`tavily_api_key`)를 조회합니다.
@@ -100,8 +112,7 @@ pub fn get_gemini_store_config(app: &AppHandle) -> Result<GeminiStoreConfig, App
     let raw_model = read_trimmed_string(&store, KEY_SELECTED_MODEL)
         .unwrap_or_else(|| MODEL_DISPLAY_HYDROGEN.to_string());
     let model = resolve_gemini_model_id(&raw_model);
-    let system_prompt = read_trimmed_string(&store, KEY_SYSTEM_PROMPT)
-        .unwrap_or_else(|| DEFAULT_STATIC_SYSTEM_PROMPT.to_string());
+    let system_prompt = DEFAULT_STATIC_SYSTEM_PROMPT.to_string();
 
     Ok(GeminiStoreConfig {
         api_key,

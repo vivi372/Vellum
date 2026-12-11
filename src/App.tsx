@@ -136,9 +136,17 @@ function App() {
     rejectSkill,
   } = useSkillApproval(activeSessionId, () => runSafely(refreshSkills()));
 
-  // 초기 세션 목록 로드 시 활성 세션이 없으면 첫 번째 세션을 자동 선택
+  const initialSessionSelectedRef = useRef(false);
+
+  // 초기 세션 목록 로드 시 1회만 첫 번째 세션을 자동 선택 (이후 +새 대화 클릭 시 null 유지)
   useEffect(() => {
-    if (!activeSessionId && sessions.length > 0 && !pendingSendRef.current) {
+    if (
+      !initialSessionSelectedRef.current &&
+      !activeSessionId &&
+      sessions.length > 0 &&
+      !pendingSendRef.current
+    ) {
+      initialSessionSelectedRef.current = true;
       selectSession(sessions[0].id);
     }
   }, [activeSessionId, sessions, selectSession]);
@@ -161,7 +169,7 @@ function App() {
     toggleFolder,
   } = useWorkspaceExplorer(activeSessionId, activeWorkspacePath);
 
-  const { isPicking, pickWorkspaceFolder } = useWorkspacePicker({
+  const { pickWorkspaceFolder } = useWorkspacePicker({
     sessionId: activeSessionId,
     onWorkspaceChanged: () => {
       runSafely(refreshSessions());
@@ -276,8 +284,11 @@ function App() {
   );
 
   const handleCreateSession = useCallback(() => {
-    runSafely(createNewSession());
-  }, [createNewSession]);
+    initialSessionSelectedRef.current = true;
+    selectSession(null);
+    setSidebarOpenMobile(false);
+    chatInputRef.current?.focus();
+  }, [selectSession]);
 
   const handleDeleteSession = useCallback(
     (sessionId: string) => {
@@ -371,17 +382,14 @@ function App() {
     >
       <WorkspaceBar
         darkMode={darkMode}
-        workspacePath={activeWorkspacePath}
         modelName={modelName}
         cachedContentTokenCount={displayCachedTokens}
         contextLimitN={contextLimitN}
         contextTrimBlockM={contextTrimBlockM}
         previewOpen={previewOpen}
         previewTabCount={previewTabs.length}
-        isPickingWorkspace={isPicking}
         onToggleSidebarMobile={() => setSidebarOpenMobile((o) => !o)}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
-        onPickWorkspace={() => runSafely(pickWorkspaceFolder())}
         onTogglePreview={() => setPreviewOpen(!previewOpen)}
       />
 

@@ -136,7 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {sessionsAccordionOpen && (
             <div className="flex-1 overflow-y-auto p-2 space-y-1">
               {sessions.length === 0 ? (
-                <div className="px-2 py-4 text-center font-mono text-[11px] text-[var(--v-muted)]">
+                <div className="px-2 py-4 text-center font-vellum-sans text-[12px] leading-relaxed text-[var(--v-muted)]">
                   대화가 없습니다. 새 대화를 시작하세요.
                 </div>
               ) : (

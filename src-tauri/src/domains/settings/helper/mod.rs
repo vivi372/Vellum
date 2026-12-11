@@ -60,10 +60,7 @@ pub fn resolve_settings_from_raw(raw: RawSettingsRecord) -> AppSettings {
         .map(normalize_model_display_name)
         .unwrap_or_else(|| MODEL_DISPLAY_HYDROGEN.to_string());
 
-    let system_prompt = raw
-        .system_prompt
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_STATIC_SYSTEM_PROMPT.to_string());
+    let system_prompt = DEFAULT_STATIC_SYSTEM_PROMPT.to_string();
 
     let default_workspace_path = raw.default_workspace_path.unwrap_or_default();
 
@@ -121,14 +118,8 @@ pub fn merge_settings_for_save(
         incoming.tavily_api_key.as_ref(),
     );
 
-    let system_prompt = {
-        let trimmed = incoming.system_prompt.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    };
+    // 정적 시스템 프롬프트는 백엔드 고정 값만 사용합니다.
+    let system_prompt = None;
 
     let default_workspace_path = {
         let trimmed = incoming.default_workspace_path.trim();

@@ -341,7 +341,7 @@ describe("App Unit 6 UI 바인딩", () => {
       render(<App />);
     });
     await waitFor(() => {
-      expect(screen.getByText("C:/ws")).toBeTruthy();
+      expect(screen.getAllByText(/C:[/\\]ws/).length).toBeGreaterThan(0);
     });
 
     const textarea = screen.getByPlaceholderText(

@@ -169,30 +169,6 @@ export const ApiModelTab: React.FC<ApiModelTabProps> = ({
           ))}
         </div>
       </div>
-
-      <div className="pt-4 border-t border-[var(--v-border)]">
-        <div className="flex items-center justify-between mb-1.5">
-          <label
-            htmlFor="vellum-system-prompt"
-            className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--v-muted)]"
-          >
-            정적 시스템 프롬프트 (Static System Instruction)
-          </label>
-          <span className="font-mono text-[10px] text-[var(--v-emerald)] bg-[var(--v-emerald-bg)] border border-[var(--v-emerald-border)] px-1.5 py-0.5 rounded-none">
-            IMPLICIT CACHING PROTECTED
-          </span>
-        </div>
-        <textarea
-          id="vellum-system-prompt"
-          rows={4}
-          value={draft.systemPrompt}
-          onChange={(e) => onPatchDraft({ systemPrompt: e.target.value })}
-          className="w-full p-3 bg-[var(--v-paper)] border border-[var(--v-border)] focus:border-[var(--v-border-hover)] rounded-none text-[13px] leading-relaxed text-[var(--v-ink)] outline-none resize-y transition-colors duration-150"
-        />
-        <p className="mt-1.5 text-[11.5px] text-[var(--v-muted)]">
-          암시적 캐싱 Prefix 일치율을 유지하기 위해 현재 시각·작업 폴더 경로 등 동적 변수는 포함하지 마세요.
-        </p>
-      </div>
     </>
   );
 };

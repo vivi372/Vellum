@@ -205,7 +205,9 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
   const containerWidthClass = previewOpen
     ? "max-w-none px-5 sm:px-6"
     : "max-w-3xl px-5 sm:px-8";
-  const displayWorkspace = workspacePath ?? "기본 작업 폴더";
+  const displayWorkspace = workspacePath?.trim()
+    ? workspacePath
+    : "기본 작업 폴더";
   const hasContent =
     messages.length > 0 ||
     isStreaming ||
@@ -270,8 +272,8 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
                   {displayWorkspace}
                 </code>{" "}
                 내 파일은 Rust 내장 도구로 즉시 읽고 편집하며, 생성된{" "}
-                <span className="font-mono text-[12.5px] text-[var(--v-ink)]">
-                  .md / .html
+                <span className="font-mono text-[12.5px] text-[var(--v-ink)] whitespace-nowrap">
+                  .md / .html / .csv
                 </span>{" "}
                 문서는 우측 패널로 자동 분할됩니다.
               </p>
