@@ -15,7 +15,7 @@
 | `src-tauri/src/domains/session/helper/mod.rs` | `normalize_workspace_path` | 작업 폴더 경로 트림 및 빈 문자열 `None` 변환. `session` 생성 시 폴백 판별에 사용 |
 | `src-tauri/src/domains/session/helper/mod.rs` | `derive_auto_session_title` | 첫 사용자 질문 본문에서 공백 정규화 후 최대 28자 자동 세션 제목 추출. `chat` 첫 메시지 저장 시 사용 |
 | `src-tauri/src/domains/tool/helper/mod.rs` | `sanitize_gemini_schema` | Gemini `functionDeclarations.parameters`에서 미지원 JSON Schema 키(`additionalProperties`, `$schema` 등) 재귀 제거 및 `nullable` 변환 |
-| `src-tauri/src/shared/utils/mod.rs` | `mask_env_in_text` | 문자열 내 JSON `env` 및 민감 키(`apiKey`, `secret`, `token`) 값을 `***`로 마스킹. 메시지 저장 및 조회 시 사용 |
+| `src-tauri/src/shared/utils/mod.rs` | `mask_env_in_text`, `extract_and_mask_secrets`, `restore_secret_placeholders` | 문장 내 평문 토큰(`ghp_`, `AIza`, `tvly-`, `sk-` 등) 및 JSON `env`를 `***` 또는 `{{VELLUM_SECRET_N}}` 플레이스홀더로 분리 마스킹하고 `register_mcp_server` 실행 시에만 원본 복원 |
 | `src-tauri/src/domains/chat/helper/mod.rs` | `build_gemini_payload` | Gemini 4 암시적 캐싱 순서(`thinking_level` → `tools` → `system_instruction` → `contents`)로 API 페이로드 조립 |
 | `src-tauri/src/domains/chat/helper/mod.rs` | `mask_message_sensitive` | `ChatMessage`의 `content`와 `tool_meta`에 포함된 민감 `env` 값을 `***`로 마스킹 |
 | `src-tauri/src/domains/tool/helper/mod.rs` | `resolve_path_within_root` | Path Guard: 요청 경로 정규화 및 활성 작업 폴더 외부 이탈(`../`, 심볼릭 링크) 차단 |

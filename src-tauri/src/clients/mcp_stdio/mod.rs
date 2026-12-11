@@ -70,19 +70,12 @@ impl McpStdioClient {
             "외부 stdio MCP 프로세스 스폰 시작"
         );
 
-        let mut cmd = Command::new(trimmed_cmd);
-        cmd.args(args)
-            .envs(env)
+        let mut cmd = build_stdio_command(trimmed_cmd, args);
+        cmd.envs(env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
-
-        #[cfg(windows)]
-        {
-            // Windows에서 백그라운드 콘솔 창 깜빡임 방지 (CREATE_NO_WINDOW)
-            cmd.creation_flags(0x0800_0000);
-        }
 
         let mut child = cmd.spawn().map_err(|e| {
             tracing::error!(
@@ -314,4 +307,58 @@ impl McpStdioClient {
         );
         Ok(())
     }
+}
+
+/// OS별 실행 커맨드(Windows의 `.cmd`/`.bat` 래퍼 포함)를 해석해 `tokio::process::Command`를 생성합니다.
+fn build_stdio_command(trimmed_cmd: &str, args: &[String]) -> Command {
+    #[cfg(windows)]
+    {
+        let resolved_cmd = resolve_windows_command_path(trimmed_cmd);
+        let lower = resolved_cmd.to_ascii_lowercase();
+        let mut cmd = if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+            let mut c = Command::new("cmd");
+            c.arg("/C").arg(&resolved_cmd).args(args);
+            c
+        } else {
+            let mut c = Command::new(&resolved_cmd);
+            c.args(args);
+            c
+        };
+        // Windows에서 백그라운드 콘솔 창 깜빡임 방지 (CREATE_NO_WINDOW)
+        cmd.creation_flags(0x0800_0000);
+        cmd
+    }
+
+    #[cfg(not(windows))]
+    {
+        let mut cmd = Command::new(trimmed_cmd);
+        cmd.args(args);
+        cmd
+    }
+}
+
+/// Windows에서 `npx` 등 확장자 없는 명령어를 `PATH`에서 `.exe`/`.cmd`/`.bat` 순으로 탐색합니다.
+#[cfg(windows)]
+fn resolve_windows_command_path(trimmed_cmd: &str) -> String {
+    let path_obj = std::path::Path::new(trimmed_cmd);
+    if path_obj.is_absolute()
+        || trimmed_cmd.contains('\\')
+        || trimmed_cmd.contains('/')
+        || path_obj.extension().is_some()
+    {
+        return trimmed_cmd.to_string();
+    }
+
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for ext in ["exe", "cmd", "bat"] {
+                let candidate = dir.join(format!("{trimmed_cmd}.{ext}"));
+                if candidate.is_file() {
+                    return candidate.to_string_lossy().to_string();
+                }
+            }
+        }
+    }
+
+    trimmed_cmd.to_string()
 }

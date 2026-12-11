@@ -27,7 +27,9 @@ use crate::shared::db::DbPool;
 use crate::shared::error::AppError;
 use crate::shared::state::{ActiveChatStream, AppState};
 use crate::shared::store;
-use crate::shared::utils::{mask_env_in_text, new_id, now_millis};
+use crate::shared::utils::{
+    extract_and_mask_secrets, mask_env_in_text, new_id, now_millis, restore_secret_placeholders,
+};
 
 /// 기본 메시지 페이지 크기
 pub const DEFAULT_PAGE_LIMIT: usize = 20;
@@ -402,6 +404,7 @@ pub async fn send_chat_message(
         }
     };
 
+    let (_db_masked, llm_user_message, secret_placeholders) = extract_and_mask_secrets(&message);
     let db_for_save = state.db.clone();
     let sid_for_save = trimmed_id.clone();
     let msg_for_save = message.clone();
@@ -455,9 +458,15 @@ pub async fn send_chat_message(
         async move {
             let task_started = Instant::now();
             let mut contents = history_to_gemini_contents(&history);
-            if let Ok(injected_prompt) =
-                skill_service::build_user_message_with_skills(&app, &user_msg_content)
-                && injected_prompt != user_msg_content
+            let prompt_base = if secret_placeholders.is_empty() {
+                user_msg_content.clone()
+            } else {
+                llm_user_message.clone()
+            };
+            let effective_user_prompt =
+                skill_service::build_user_message_with_skills(&app, &prompt_base)
+                    .unwrap_or_else(|_| prompt_base.clone());
+            if effective_user_prompt != user_msg_content
                 && let Some(last_user) = contents
                     .iter_mut()
                     .rev()
@@ -465,7 +474,7 @@ pub async fn send_chat_message(
             {
                 *last_user = json!({
                     "role": "user",
-                    "parts": [{ "text": injected_prompt }]
+                    "parts": [{ "text": effective_user_prompt }]
                 });
             }
             let mut tools_schema = state_for_task.tool_cache.lock().await.clone();
@@ -602,7 +611,15 @@ pub async fn send_chat_message(
                             .map(|obj| {
                                 obj.iter()
                                     .filter_map(|(k, v)| {
-                                        v.as_str().map(|s| (k.clone(), s.to_string()))
+                                        v.as_str().map(|s| {
+                                            (
+                                                k.clone(),
+                                                restore_secret_placeholders(
+                                                    s,
+                                                    &secret_placeholders,
+                                                ),
+                                            )
+                                        })
                                     })
                                     .collect()
                             })
