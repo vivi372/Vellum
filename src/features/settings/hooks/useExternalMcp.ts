@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   connectMcpServer,
+  deleteMcpServer,
   getMcpServers,
   toggleMcpServer,
 } from "../api/settingsApi";
@@ -27,6 +28,7 @@ export interface UseExternalMcpResult {
     serverName: string,
     enabled: boolean
   ) => Promise<McpServerStatusResponse | null>;
+  deleteServer: (serverName: string) => Promise<boolean>;
 }
 
 /**
@@ -140,6 +142,33 @@ export function useExternalMcp(
     [upsertServer]
   );
 
+  const deleteServer = useCallback(
+    async (serverName: string): Promise<boolean> => {
+      if (connecting) {
+        return false;
+      }
+      setConnecting(true);
+      setError(null);
+      try {
+        await deleteMcpServer(serverName);
+        setServers((prev) => prev.filter((s) => s.serverName !== serverName));
+        return true;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : typeof err === "object" && err !== null && "message" in err
+              ? String((err as { message: unknown }).message)
+              : "MCP 서버 삭제에 실패했습니다.";
+        setError(msg);
+        return false;
+      } finally {
+        setConnecting(false);
+      }
+    },
+    [connecting]
+  );
+
   return {
     servers,
     connecting,
@@ -148,5 +177,6 @@ export function useExternalMcp(
     connectServer,
     connectFromJson,
     toggleServer,
+    deleteServer,
   };
 }

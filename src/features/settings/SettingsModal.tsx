@@ -85,6 +85,7 @@ interface SettingsModalProps {
     serverName: string,
     enabled: boolean
   ) => Promise<McpServerStatusResponse | null>;
+  onDeleteMcp?: (serverName: string) => Promise<boolean>;
   skills?: SkillConfig[];
   onToggleSkill?: (name: string) => Promise<SkillConfig | null>;
   onSaveSkill?: (payload: SaveSkillConfigRequest) => Promise<SkillConfig | null>;
@@ -105,6 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveSettings,
   onConnectMcp,
   onToggleMcp,
+  onDeleteMcp,
   skills = [],
   onToggleSkill = async () => null,
   onSaveSkill = async () => null,
@@ -201,6 +203,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               connecting={mcpConnecting}
               onConnectServer={onConnectMcp}
               onToggleServer={onToggleMcp}
+              onDeleteServer={onDeleteMcp}
             />
           )}
           {activeTab === "skill" && (

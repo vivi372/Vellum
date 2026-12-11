@@ -16,7 +16,8 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::domains::chat::controller::{abort_chat, get_messages, send_chat_message};
 use crate::domains::mcp::controller::{
-    connect_mcp_server, get_mcp_servers, resolve_mcp_approval, toggle_mcp_server,
+    connect_mcp_server, delete_mcp_server, get_mcp_servers, resolve_mcp_approval,
+    toggle_mcp_server,
 };
 use crate::domains::session::controller::{
     create_session, delete_session, delete_workspace_item, get_sessions, get_workspace_tree,
@@ -120,6 +121,7 @@ pub fn run() {
             connect_mcp_server,
             get_mcp_servers,
             toggle_mcp_server,
+            delete_mcp_server,
             resolve_mcp_approval,
             get_settings,
             update_settings,

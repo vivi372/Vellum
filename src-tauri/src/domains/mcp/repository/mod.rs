@@ -53,3 +53,26 @@ pub fn save_mcp_servers(app: &AppHandle, servers: &[McpServerConfig]) -> Result<
     );
     Ok(())
 }
+
+/// `tauri-plugin-store`에서 지정된 `serverName`의 외부 MCP 서버 설정을 제거합니다.
+pub fn remove_mcp_server(app: &AppHandle, server_name: &str) -> Result<bool, AppError> {
+    let started = Instant::now();
+    let mut servers = load_mcp_servers(app)?;
+    let before = servers.len();
+    servers.retain(|s| s.server_name != server_name);
+    let removed = servers.len() < before;
+
+    if removed {
+        save_mcp_servers(app, &servers)?;
+    }
+
+    tracing::info!(
+        target: "vellum::repository",
+        key = KEY_MCP_SERVERS,
+        server_name = %server_name,
+        removed = removed,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "스토어 MCP 서버 삭제 처리 완료"
+    );
+    Ok(removed)
+}

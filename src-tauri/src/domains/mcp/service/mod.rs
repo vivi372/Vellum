@@ -479,3 +479,53 @@ pub async fn get_mcp_servers(
     results.sort_by(|a, b| a.server_name.cmp(&b.server_name));
     Ok(results)
 }
+
+/// 외부 MCP 서버의 활성 자식 프로세스를 종료·회수하고 스토어에서 삭제한 뒤 도구 캐시를 재정렬합니다.
+#[tracing::instrument(skip(app, state), fields(server_name = %server_name))]
+pub async fn delete_mcp_server(
+    app: &AppHandle,
+    state: &AppState,
+    server_name: &str,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let trimmed_name = server_name.trim();
+    if trimmed_name.is_empty() {
+        return Err(AppError::McpServerNotFound("빈 서버 이름".to_string()));
+    }
+
+    tracing::info!(
+        target: "vellum::mcp::service",
+        server_name = %trimmed_name,
+        "delete_mcp_server 서비스 시작"
+    );
+
+    // 1) 실행 중인 자식 프로세스가 있으면 먼저 종료·회수해 고아 프로세스를 방지
+    let active_server = {
+        let mut servers = state.mcp_servers.lock().await;
+        servers.remove(trimmed_name)
+    };
+    let was_active = active_server.is_some();
+    if let Some(old) = active_server {
+        let mut guard = old.client.lock().await;
+        let _ = guard.shutdown().await;
+    }
+
+    // 2) 로컬 스토어에서 서버 설정(env 원본 포함) 제거
+    let removed_from_store = repository::remove_mcp_server(app, trimmed_name)?;
+    if !was_active && !removed_from_store {
+        return Err(AppError::McpServerNotFound(trimmed_name.to_string()));
+    }
+
+    // 3) 남은 내장 13종 + 활성 외부 MCP 도구 스키마 알파벳순 재정렬 및 AppState 갱신
+    tool_service::rebuild_sorted_tool_cache(state).await;
+
+    tracing::info!(
+        target: "vellum::mcp::service",
+        server_name = %trimmed_name,
+        was_active = was_active,
+        removed_from_store = removed_from_store,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "delete_mcp_server 서비스 완료"
+    );
+    Ok(())
+}

@@ -105,6 +105,7 @@ function App() {
     refreshServers: refreshMcpServers,
     connectServer: connectMcpServer,
     toggleServer: toggleMcpServer,
+    deleteServer: deleteMcpServer,
   } = useExternalMcp([], true);
 
   // 설정 모달 열림 시 최신 외부 MCP 서버 목록 동기화
@@ -550,6 +551,7 @@ function App() {
         onSaveSettings={handleSaveSettings}
         onConnectMcp={connectMcpServer}
         onToggleMcp={toggleMcpServer}
+        onDeleteMcp={deleteMcpServer}
         skills={skills}
         onToggleSkill={(name) => toggleSkillEnabled(name)}
         onSaveSkill={saveSkill}

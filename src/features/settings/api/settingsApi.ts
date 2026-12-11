@@ -44,3 +44,10 @@ export async function toggleMcpServer(
     enabled: request.enabled,
   });
 }
+
+/** 등록된 외부 stdio MCP 서버를 종료·삭제합니다. */
+export async function deleteMcpServer(serverName: string): Promise<void> {
+  return invokeCommand<void>("delete_mcp_server", {
+    serverName,
+  });
+}

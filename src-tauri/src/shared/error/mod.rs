@@ -30,6 +30,9 @@ pub enum AppError {
     #[error("외부 MCP 통신 중 오류가 발생했습니다: {0}")]
     McpProtocolFailed(String),
 
+    #[error("요청한 외부 MCP 서버를 찾을 수 없습니다: {0}")]
+    McpServerNotFound(String),
+
     #[error("작업 폴더 외부 경로 접근이 차단되었습니다: {0}")]
     ToolPathOutOfScope(String),
 
@@ -74,6 +77,7 @@ impl AppError {
             AppError::ChatInvalidInput(_) => "CHAT_TOAST_INVALID_INPUT",
             AppError::McpSpawnFailed(_) => "MCP_MODAL_SPAWN_FAILED",
             AppError::McpProtocolFailed(_) => "MCP_TOAST_PROTOCOL_FAILED",
+            AppError::McpServerNotFound(_) => "MCP_TOAST_SERVER_NOT_FOUND",
             AppError::ToolPathOutOfScope(_) => "TOOL_TOAST_PATH_OUT_OF_SCOPE",
             AppError::ToolNotFound(_) => "TOOL_TOAST_FILE_NOT_FOUND",
             AppError::ToolExecutionFailed(_) => "TOOL_TOAST_EXECUTION_FAILED",

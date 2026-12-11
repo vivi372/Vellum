@@ -35,6 +35,11 @@ export interface ToggleMcpServerRequest {
   enabled: boolean;
 }
 
+/** `delete_mcp_server` IPC 요청 페이로드 */
+export interface DeleteMcpServerRequest {
+  serverName: string;
+}
+
 /** `connect_mcp_server` / `toggle_mcp_server` IPC 응답 DTO */
 export interface McpServerStatusResponse {
   serverName: string;

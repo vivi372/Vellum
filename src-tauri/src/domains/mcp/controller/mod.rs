@@ -215,3 +215,55 @@ pub async fn get_mcp_servers(
     .instrument(span)
     .await
 }
+
+/// 등록된 외부 `stdio` MCP 서버를 종료·삭제하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn delete_mcp_server(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server_name: String,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_delete_mcp_server",
+        trace_id = %tid,
+        server_name = %server_name
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            server_name = %server_name,
+            "delete_mcp_server 진입"
+        );
+
+        let result = service::delete_mcp_server(&app, &state, &server_name).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        match &result {
+            Ok(()) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                server_name = %server_name,
+                result = "()",
+                elapsed_ms = elapsed_ms,
+                "delete_mcp_server 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                server_name = %server_name,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "delete_mcp_server 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}

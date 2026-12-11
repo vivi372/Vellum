@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useState } from "react";
-import { Check, Database, ShieldAlert } from "lucide-react";
+import { Check, Database, ShieldAlert, Trash2 } from "lucide-react";
 import { parseAndValidateMcpConfigList } from "../helpers/mcpConfigHelper";
 import type {
   ConnectMcpServerRequest,
@@ -27,12 +27,14 @@ interface McpServerRowProps {
     serverName: string,
     enabled: boolean
   ) => Promise<McpServerStatusResponse | null>;
+  onDelete?: (serverName: string) => Promise<boolean>;
 }
 
 const McpServerRow: React.FC<McpServerRowProps> = ({
   server,
   connecting,
   onToggle,
+  onDelete,
 }) => {
   const dotClass = server.enabled
     ? "bg-[var(--v-emerald)]"
@@ -62,14 +64,28 @@ const McpServerRow: React.FC<McpServerRowProps> = ({
             : "수집된 도구 없음"}
         </div>
       </div>
-      <button
-        type="button"
-        disabled={connecting}
-        onClick={() => void onToggle(server.serverName, !server.enabled)}
-        className={`px-2.5 py-1 font-mono text-[11px] border rounded-none transition-colors duration-150 disabled:opacity-50 ${btnClass}`}
-      >
-        {server.enabled ? "ON" : "OFF"}
-      </button>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          disabled={connecting}
+          onClick={() => void onToggle(server.serverName, !server.enabled)}
+          className={`px-2.5 py-1 font-mono text-[11px] border rounded-none transition-colors duration-150 disabled:opacity-50 ${btnClass}`}
+        >
+          {server.enabled ? "ON" : "OFF"}
+        </button>
+        {onDelete && (
+          <button
+            type="button"
+            disabled={connecting}
+            onClick={() => void onDelete(server.serverName)}
+            title={`${server.serverName} 서버 삭제`}
+            aria-label={`${server.serverName} 서버 삭제`}
+            className="p-1.5 text-[var(--v-muted)] hover:text-[var(--v-red)] border border-[var(--v-border)] hover:border-[var(--v-red)] bg-[var(--v-canvas)] rounded-none transition-colors duration-150 disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 };
@@ -84,6 +100,7 @@ interface ExternalMcpTabProps {
     serverName: string,
     enabled: boolean
   ) => Promise<McpServerStatusResponse | null>;
+  onDeleteServer?: (serverName: string) => Promise<boolean>;
 }
 
 /**
@@ -94,6 +111,7 @@ export const ExternalMcpTab: React.FC<ExternalMcpTabProps> = ({
   connecting,
   onConnectServer,
   onToggleServer,
+  onDeleteServer,
 }) => {
   const [mcpJsonText, setMcpJsonText] = useState(DEFAULT_MCP_TEMPLATE);
   const [jsonError, setJsonError] = useState("");
@@ -159,6 +177,7 @@ export const ExternalMcpTab: React.FC<ExternalMcpTabProps> = ({
                 server={srv}
                 connecting={connecting}
                 onToggle={onToggleServer}
+                onDelete={onDeleteServer}
               />
             ))
           )}
