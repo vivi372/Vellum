@@ -3,6 +3,7 @@ import {
   createSession,
   deleteSession,
   getSessions,
+  renameSession,
 } from "../api/sessionApi";
 import type { CreateSessionPayload, Session } from "../types/session";
 
@@ -15,6 +16,7 @@ export interface UseSessionsResult {
   refreshSessions: () => Promise<Session[]>;
   createNewSession: (payload?: CreateSessionPayload) => Promise<Session>;
   removeSession: (sessionId: string) => Promise<void>;
+  renameSessionTitle: (sessionId: string, title: string) => Promise<Session>;
 }
 
 /**
@@ -68,6 +70,22 @@ export function useSessions(autoLoad = true): UseSessionsResult {
     []
   );
 
+  const renameSessionTitle = useCallback(
+    async (sessionId: string, title: string): Promise<Session> => {
+      setIsMutating(true);
+      try {
+        const updated = await renameSession({ sessionId, title });
+        setSessions((prev) =>
+          prev.map((s) => (s.id === updated.id ? updated : s))
+        );
+        return updated;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (autoLoad) {
       void refreshSessions().catch(() => {
@@ -85,5 +103,6 @@ export function useSessions(autoLoad = true): UseSessionsResult {
     refreshSessions,
     createNewSession,
     removeSession,
+    renameSessionTitle,
   };
 }

@@ -307,3 +307,77 @@ pub async fn get_workspace_tree(
     .instrument(span)
     .await
 }
+
+/// 지정된 세션의 제목을 변경하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn rename_session(
+    state: State<'_, AppState>,
+    session_id: String,
+    title: String,
+    trace_id: Option<String>,
+) -> Result<Session, AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_rename_session",
+        trace_id = %tid,
+        session_id = %session_id,
+        title = %title
+    );
+    let blocking_span = span.clone();
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            session_id = %session_id,
+            title = %title,
+            "rename_session 진입"
+        );
+
+        let db = state.db.clone();
+        let join_result = tokio::task::spawn_blocking(move || {
+            let _guard = blocking_span.enter();
+            service::rename_session(&db, &session_id, &title)
+        })
+        .await;
+
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let result = match join_result {
+            Ok(inner) => inner,
+            Err(join_err) => {
+                let err = AppError::InternalFailed(format!("작업 스레드 오류: {join_err}"));
+                tracing::error!(
+                    target: "vellum::controller",
+                    trace_id = %tid,
+                    error_code = %err.code(),
+                    elapsed_ms = elapsed_ms,
+                    "rename_session 스레드 실패: {err}"
+                );
+                return Err(err);
+            }
+        };
+
+        match &result {
+            Ok(session) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                session = ?session,
+                elapsed_ms = elapsed_ms,
+                "rename_session 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "rename_session 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}

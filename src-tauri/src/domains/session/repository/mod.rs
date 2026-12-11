@@ -283,3 +283,99 @@ pub fn update_session_context_anchor(
         }
     }
 }
+
+/// 세션 ID로 단일 세션을 조회합니다.
+pub fn get_session_by_id(conn: &Connection, session_id: &str) -> Result<Option<Session>, AppError> {
+    let started = Instant::now();
+    let result = conn
+        .query_row(
+            "SELECT id, title, workspace_path, context_anchor_at, created_at, updated_at
+             FROM sessions WHERE id = ?1",
+            params![session_id],
+            |row| {
+                Ok(Session {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    workspace_path: row.get(2)?,
+                    context_anchor_at: row.get(3)?,
+                    created_at: row.get(4)?,
+                    updated_at: row.get(5)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT SESSION BY ID",
+        session_id = %session_id,
+        elapsed_ms = elapsed_ms,
+        "단일 세션 조회 완료"
+    );
+    result
+}
+
+/// 세션의 제목과 `updated_at`을 갱신합니다.
+pub fn update_session_title(
+    conn: &Connection,
+    session_id: &str,
+    title: &str,
+    updated_at: i64,
+) -> Result<usize, AppError> {
+    let started = Instant::now();
+    let result = conn
+        .execute(
+            "UPDATE sessions SET title = ?2, updated_at = ?3 WHERE id = ?1",
+            params![session_id, title, updated_at],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(affected) => tracing::info!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET title",
+            session_id = %session_id,
+            title = %title,
+            affected = affected,
+            elapsed_ms = elapsed_ms,
+            "세션 제목 갱신 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET title",
+            session_id = %session_id,
+            elapsed_ms = elapsed_ms,
+            "세션 제목 갱신 실패: {err}"
+        ),
+    }
+    result
+}
+
+/// 세션 제목이 기본값(`새 대화`)인 경우에만 첫 질문 기반 자동 제목으로 갱신합니다.
+pub fn update_session_title_if_default(
+    conn: &Connection,
+    session_id: &str,
+    title: &str,
+) -> Result<usize, AppError> {
+    let started = Instant::now();
+    let result = conn
+        .execute(
+            "UPDATE sessions SET title = ?2 WHERE id = ?1 AND title = '새 대화'",
+            params![session_id, title],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    tracing::info!(
+        target: "vellum::repository",
+        query = "UPDATE sessions SET title IF DEFAULT",
+        session_id = %session_id,
+        title = %title,
+        elapsed_ms = elapsed_ms,
+        "기본 세션 제목 자동 갱신 완료"
+    );
+    result
+}

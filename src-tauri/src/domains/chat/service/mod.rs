@@ -173,6 +173,11 @@ pub fn save_user_message_and_load_context_with_limits(
 
         repository::insert_message(&tx, &user_msg)?;
         repository::touch_session_updated_at(&tx, trimmed_id, now)?;
+        let auto_title =
+            crate::domains::session::helper::derive_auto_session_title(&masked_user_content);
+        if auto_title != "새 대화" {
+            session_repository::update_session_title_if_default(&tx, trimmed_id, &auto_title)?;
+        }
 
         let mut history = repository::fetch_context_history(&tx, trimmed_id, anchor)?;
         if let Some(next_anchor) = compute_next_context_anchor(&history, limit_n, trim_block_m) {

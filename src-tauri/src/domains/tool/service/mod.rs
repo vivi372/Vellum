@@ -1029,6 +1029,9 @@ pub fn merge_and_sort_tool_schemas(
 
     for (server_name, ext_tool) in external {
         let namespaced = format_namespaced_tool_name(server_name, &ext_tool.name);
+        let sanitized_params = crate::domains::tool::helper::sanitize_gemini_schema(
+            ext_tool.input_schema.clone(),
+        );
         items.push(SortItem {
             server_key: server_name.to_ascii_lowercase(),
             tool_key: ext_tool.name.to_ascii_lowercase(),
@@ -1037,7 +1040,7 @@ pub fn merge_and_sort_tool_schemas(
             schema: json!({
                 "name": namespaced,
                 "description": ext_tool.description.clone().unwrap_or_default(),
-                "parameters": ext_tool.input_schema
+                "parameters": sanitized_params
             }),
         });
     }

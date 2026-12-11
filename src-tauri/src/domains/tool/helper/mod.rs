@@ -296,3 +296,101 @@ pub fn slice_lines(
 
     lines[start_idx..end_idx].join("\n")
 }
+
+/// Gemini `functionDeclarations.parameters`에서 지원하지 않는 JSON Schema 키를 재귀적으로 제거·정규화합니다.
+pub fn sanitize_gemini_schema(value: serde_json::Value) -> serde_json::Value {
+    const UNSUPPORTED_KEYS: &[&str] = &[
+        "additionalProperties",
+        "$schema",
+        "$id",
+        "$defs",
+        "definitions",
+        "default",
+        "examples",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "readOnly",
+        "writeOnly",
+        "$comment",
+        "const",
+    ];
+
+    match value {
+        serde_json::Value::Object(mut map) => {
+            for key in UNSUPPORTED_KEYS {
+                map.remove(*key);
+            }
+
+            // `"type": ["string", "null"]` 형태를 Gemini 호환 `"type": "string", "nullable": true`로 변환
+            if let Some(serde_json::Value::Array(type_arr)) = map.get("type").cloned() {
+                let non_null_types: Vec<String> = type_arr
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .filter(|s| *s != "null")
+                    .map(|s| s.to_string())
+                    .collect();
+                let has_null = type_arr.iter().any(|v| v.as_str() == Some("null"));
+                if let Some(first_type) = non_null_types.first() {
+                    map.insert(
+                        "type".to_string(),
+                        serde_json::Value::String(first_type.clone()),
+                    );
+                    if has_null {
+                        map.insert("nullable".to_string(), serde_json::Value::Bool(true));
+                    }
+                }
+            }
+
+            let sanitized_entries: Vec<(String, serde_json::Value)> = map
+                .into_iter()
+                .map(|(k, v)| (k, sanitize_gemini_schema(v)))
+                .collect();
+            serde_json::Value::Object(sanitized_entries.into_iter().collect())
+        }
+        serde_json::Value::Array(arr) => {
+            serde_json::Value::Array(arr.into_iter().map(sanitize_gemini_schema).collect())
+        }
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod schema_tests {
+    use super::sanitize_gemini_schema;
+    use serde_json::json;
+
+    #[test]
+    fn sanitize_gemini_schema_removes_unsupported_keys_recursively() {
+        let raw = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "title": {
+                    "type": ["string", "null"],
+                    "default": "untitled"
+                },
+                "nested": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "count": { "type": "integer", "exclusiveMinimum": 0 }
+                    }
+                }
+            }
+        });
+
+        let cleaned = sanitize_gemini_schema(raw);
+        assert!(cleaned.get("$schema").is_none());
+        assert!(cleaned.get("additionalProperties").is_none());
+        assert_eq!(cleaned["properties"]["title"]["type"], "string");
+        assert_eq!(cleaned["properties"]["title"]["nullable"], true);
+        assert!(cleaned["properties"]["title"].get("default").is_none());
+        assert!(cleaned["properties"]["nested"].get("additionalProperties").is_none());
+        assert!(
+            cleaned["properties"]["nested"]["properties"]["count"]
+                .get("exclusiveMinimum")
+                .is_none()
+        );
+    }
+}

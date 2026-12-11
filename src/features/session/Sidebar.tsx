@@ -33,6 +33,7 @@ interface SidebarProps {
   onCreateSession: () => void;
   onSelectSession: (sessionId: string) => void;
   onDeleteSession: (sessionId: string) => void;
+  onRenameSession?: (sessionId: string, title: string) => void;
   onRefreshExplorer: () => void;
   onToggleFolder: (folderPath: string) => void;
   onPickWorkspace: () => void;
@@ -61,6 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCreateSession,
   onSelectSession,
   onDeleteSession,
+  onRenameSession,
   onRefreshExplorer,
   onToggleFolder,
   onPickWorkspace,
@@ -147,6 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     isActive={session.id === activeSessionId}
                     onSelect={handleSelectSession}
                     onDelete={onDeleteSession}
+                    onRename={onRenameSession}
                   />
                 ))
               )}

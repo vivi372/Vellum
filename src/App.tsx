@@ -128,6 +128,7 @@ function App() {
     refreshSessions,
     createNewSession,
     removeSession,
+    renameSessionTitle,
   } = useSessions(true);
 
   const {
@@ -271,6 +272,7 @@ function App() {
           toolMeta: null,
           createdAt: Date.now(),
         });
+        runSafely(refreshSessions());
         pending.resolve();
       })
       .catch((err) => {
@@ -329,6 +331,13 @@ function App() {
     [removeSession]
   );
 
+  const handleRenameSession = useCallback(
+    (sessionId: string, title: string) => {
+      runSafely(renameSessionTitle(sessionId, title));
+    },
+    [renameSessionTitle]
+  );
+
   const handleInsertPath = useCallback((relativePath: string) => {
     chatInputRef.current?.insertAtCursor(relativePath);
     setInsertedPathFeedback(relativePath);
@@ -382,8 +391,9 @@ function App() {
         toolMeta: null,
         createdAt: Date.now(),
       });
+      runSafely(refreshSessions());
     },
-    [activeSessionId, appendMessage, createNewSession, sendMessage]
+    [activeSessionId, appendMessage, createNewSession, refreshSessions, sendMessage]
   );
 
   const handleSaveSettings = useCallback(
@@ -451,6 +461,7 @@ function App() {
           onCreateSession={handleCreateSession}
           onSelectSession={selectSession}
           onDeleteSession={handleDeleteSession}
+          onRenameSession={handleRenameSession}
           onRefreshExplorer={() => runSafely(refreshTree())}
           onToggleFolder={(path) => runSafely(toggleFolder(path))}
           onPickWorkspace={() => runSafely(pickWorkspaceFolder())}

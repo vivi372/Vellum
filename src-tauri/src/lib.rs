@@ -19,7 +19,8 @@ use crate::domains::mcp::controller::{
     connect_mcp_server, resolve_mcp_approval, toggle_mcp_server,
 };
 use crate::domains::session::controller::{
-    create_session, delete_session, get_sessions, get_workspace_tree, set_session_workspace,
+    create_session, delete_session, get_sessions, get_workspace_tree, rename_session,
+    set_session_workspace,
 };
 use crate::domains::settings::controller::{get_settings, update_settings};
 use crate::domains::skill::controller::{
@@ -106,6 +107,7 @@ pub fn run() {
             create_session,
             get_sessions,
             delete_session,
+            rename_session,
             send_chat_message,
             abort_chat,
             get_messages,

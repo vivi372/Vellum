@@ -3,6 +3,7 @@ import type {
   CreateSessionPayload,
   DeleteSessionPayload,
   GetWorkspaceTreePayload,
+  RenameSessionPayload,
   Session,
   SetSessionWorkspacePayload,
   WorkspaceTreeNode,
@@ -29,6 +30,16 @@ export async function deleteSession(
 ): Promise<void> {
   return invokeCommand<void>("delete_session", {
     sessionId: payload.sessionId,
+  });
+}
+
+/** 지정된 세션의 제목을 변경합니다. */
+export async function renameSession(
+  payload: RenameSessionPayload
+): Promise<Session> {
+  return invokeCommand<Session>("rename_session", {
+    sessionId: payload.sessionId,
+    title: payload.title,
   });
 }
 

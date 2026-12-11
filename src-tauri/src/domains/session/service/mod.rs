@@ -197,6 +197,56 @@ pub fn delete_session(db: &DbPool, session_id: &str) -> Result<(), AppError> {
     result
 }
 
+/// 트랜잭션 경계 내에서 세션 제목을 변경하고 갱신된 `Session`을 반환합니다.
+#[tracing::instrument(skip(db), fields(session_id = %session_id, title = %title))]
+pub fn rename_session(db: &DbPool, session_id: &str, title: &str) -> Result<Session, AppError> {
+    let started = Instant::now();
+    let trimmed_id = session_id.trim();
+    let trimmed_title = title.trim();
+
+    let result = (|| -> Result<Session, AppError> {
+        if trimmed_id.is_empty() {
+            return Err(AppError::SessionNotFound("빈 세션 ID".to_string()));
+        }
+        if trimmed_title.is_empty() {
+            return Err(AppError::ChatInvalidInput(
+                "세션 제목이 비어 있습니다.".to_string(),
+            ));
+        }
+
+        let now = now_millis();
+        let mut conn = db.lock_conn()?;
+        let tx = conn.transaction()?;
+        let affected = repository::update_session_title(&tx, trimmed_id, trimmed_title, now)?;
+        if affected == 0 {
+            return Err(AppError::SessionNotFound(trimmed_id.to_string()));
+        }
+        let updated = repository::get_session_by_id(&tx, trimmed_id)?
+            .ok_or_else(|| AppError::SessionNotFound(trimmed_id.to_string()))?;
+        tx.commit()?;
+        Ok(updated)
+    })();
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(session) => tracing::info!(
+            target: "vellum::service",
+            session = ?session,
+            elapsed_ms = elapsed_ms,
+            "세션 이름 변경 서비스 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::service",
+            session_id = %trimmed_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "세션 이름 변경 서비스 실패: {err}"
+        ),
+    }
+
+    result
+}
+
 /// DB 트랜잭션 내에서 세션을 삭제하고, `AppState`의 작업 폴더 캐시도 함께 정리합니다.
 #[tracing::instrument(skip(state), fields(session_id = %session_id))]
 pub async fn delete_session_with_state(state: &AppState, session_id: &str) -> Result<(), AppError> {

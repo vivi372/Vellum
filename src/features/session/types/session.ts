@@ -19,6 +19,12 @@ export interface DeleteSessionPayload {
   sessionId: string;
 }
 
+/** 세션 제목 변경 요청 페이로드 */
+export interface RenameSessionPayload {
+  sessionId: string;
+  title: string;
+}
+
 /** 세션 작업 폴더 전환 요청 페이로드 */
 export interface SetSessionWorkspacePayload {
   sessionId: string;
