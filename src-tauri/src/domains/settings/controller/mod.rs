@@ -11,7 +11,7 @@ use crate::shared::error::AppError;
 use crate::shared::state::AppState;
 use crate::shared::utils::new_id;
 
-/// 현재 저장된 애플리케이션 설정을 조회합니다(API 키는 `***`로 마스킹됨).
+/// 현재 저장된 애플리케이션 설정을 조회합니다(로컬 UI 확인용 원문 포함, 실행 로그는 `***` 마스킹).
 #[tauri::command]
 pub async fn get_settings(
     app: AppHandle,
@@ -42,8 +42,8 @@ pub async fn get_settings(
                 max_tool_loop_count = res.max_tool_loop_count,
                 context_limit_n = res.context_limit_n,
                 context_trim_block_m = res.context_trim_block_m,
-                gemini_api_key = res.gemini_api_key.as_deref().unwrap_or(""),
-                tavily_api_key = res.tavily_api_key.as_deref().unwrap_or(""),
+                gemini_api_key = if res.gemini_api_key.as_deref().is_some_and(|s| !s.trim().is_empty()) { "***" } else { "" },
+                tavily_api_key = if res.tavily_api_key.as_deref().is_some_and(|s| !s.trim().is_empty()) { "***" } else { "" },
                 elapsed_ms = elapsed_ms,
                 "get_settings 응답 성공"
             ),

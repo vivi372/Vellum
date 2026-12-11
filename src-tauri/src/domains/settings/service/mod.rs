@@ -5,15 +5,14 @@ use std::time::Instant;
 use tauri::AppHandle;
 
 use crate::domains::settings::helper::{
-    mask_settings_for_frontend, merge_settings_for_save, resolve_settings_from_raw,
-    validate_settings,
+    merge_settings_for_save, resolve_settings_from_raw, validate_settings,
 };
 use crate::domains::settings::model::AppSettings;
 use crate::domains::settings::repository;
 use crate::shared::error::AppError;
 use crate::shared::state::AppState;
 
-/// 현재 설정을 조회하고 기본값 폴백·정규화·민감 API 키 마스킹을 적용해 반환합니다.
+/// 현재 설정을 조회하고 기본값 폴백·정규화를 적용해 반환합니다(로컬 설정 UI 확인용 원문 키 포함).
 #[tracing::instrument(skip(app), fields(trace_id = %trace_id))]
 pub async fn get_settings(app: &AppHandle, trace_id: &str) -> Result<AppSettings, AppError> {
     let started_at = Instant::now();
@@ -24,23 +23,22 @@ pub async fn get_settings(app: &AppHandle, trace_id: &str) -> Result<AppSettings
     {
         resolved.default_workspace_path = fallback_dir;
     }
-    let masked = mask_settings_for_frontend(resolved);
     let elapsed_ms = started_at.elapsed().as_millis();
 
     tracing::info!(
         trace_id = %trace_id,
-        model = %masked.model,
-        default_workspace_path = %masked.default_workspace_path,
-        max_tool_loop_count = masked.max_tool_loop_count,
-        context_limit_n = masked.context_limit_n,
-        context_trim_block_m = masked.context_trim_block_m,
-        has_gemini_api_key = masked.gemini_api_key.is_some(),
-        has_tavily_api_key = masked.tavily_api_key.is_some(),
+        model = %resolved.model,
+        default_workspace_path = %resolved.default_workspace_path,
+        max_tool_loop_count = resolved.max_tool_loop_count,
+        context_limit_n = resolved.context_limit_n,
+        context_trim_block_m = resolved.context_trim_block_m,
+        has_gemini_api_key = resolved.gemini_api_key.is_some(),
+        has_tavily_api_key = resolved.tavily_api_key.is_some(),
         elapsed_ms = elapsed_ms,
         "설정 조회 서비스 완료"
     );
 
-    Ok(masked)
+    Ok(resolved)
 }
 
 /// 설정 값을 검증한 뒤 기존 키와 병합 저장하고, 기본 작업 폴더 변경 시 관련 세션 캐시를 무효화합니다.

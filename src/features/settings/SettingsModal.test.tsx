@@ -270,4 +270,45 @@ describe("SettingsModal & parseAndValidateMcpConfigList", () => {
     });
     expect(textarea.value).toBe("");
   });
+
+  it("ApiModelTab에서 원문 API 키를 password 기본 마스킹으로 바인딩하고 보이기 토글 시 평문으로 노출한다", () => {
+    const rawSettings: AppSettings = {
+      ...BASE_SETTINGS,
+      geminiApiKey: "AIza-real-gemini-key",
+      tavilyApiKey: "tvly-real-tavily-key",
+    };
+
+    render(
+      <SettingsModal
+        isOpen={true}
+        darkMode={false}
+        settings={rawSettings}
+        saving={false}
+        mcpServers={[]}
+        mcpConnecting={false}
+        onClose={vi.fn()}
+        onSaveSettings={vi.fn()}
+        onConnectMcp={vi.fn()}
+        onToggleMcp={vi.fn()}
+      />
+    );
+
+    const geminiInput = screen.getByLabelText(
+      /Gemini API Key/
+    ) as HTMLInputElement;
+    const tavilyInput = screen.getByLabelText(
+      /Tavily Search API Key/
+    ) as HTMLInputElement;
+
+    expect(geminiInput.value).toBe("AIza-real-gemini-key");
+    expect(geminiInput.type).toBe("password");
+    expect(tavilyInput.value).toBe("tvly-real-tavily-key");
+    expect(tavilyInput.type).toBe("password");
+
+    fireEvent.click(screen.getByLabelText("Gemini API 키 표시 전환"));
+    fireEvent.click(screen.getByLabelText("Tavily API 키 표시 전환"));
+
+    expect(geminiInput.type).toBe("text");
+    expect(tavilyInput.type).toBe("text");
+  });
 });
