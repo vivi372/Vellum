@@ -253,6 +253,56 @@ pub async fn set_session_workspace(
     .await
 }
 
+/// 새 대화 시작 전 임시 작업 폴더를 설정하거나 초기화하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn set_draft_workspace(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_set_draft_workspace",
+        trace_id = %tid,
+        path = ?path
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            path = ?path,
+            "set_draft_workspace 진입"
+        );
+
+        let result = service::set_draft_workspace(&state, path).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(()) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                result = "()",
+                elapsed_ms = elapsed_ms,
+                "set_draft_workspace 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "set_draft_workspace 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
 /// 작업 폴더 내 `.md`/`.html` 문서 및 하위 폴더를 1뎁스 지연 로딩으로 조회하는 Tauri IPC 커맨드
 #[tauri::command]
 pub async fn get_workspace_tree(

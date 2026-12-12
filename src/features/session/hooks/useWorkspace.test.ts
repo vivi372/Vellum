@@ -45,6 +45,30 @@ describe("useWorkspacePicker & useWorkspaceExplorer", () => {
     expect(onChanged).toHaveBeenCalledWith("C:/Projects/Vellum");
   });
 
+  it("세션 생성 전(sessionId: null) 폴더 선택 시 set_draft_workspace를 호출한다", async () => {
+    mockDialogOpen.mockResolvedValueOnce("C:/Projects/Draft");
+    mockInvoke.mockResolvedValueOnce(undefined);
+    const onChanged = vi.fn();
+
+    const { result } = renderHook(() =>
+      useWorkspacePicker({ sessionId: null, onWorkspaceChanged: onChanged })
+    );
+
+    let picked: string | null = null;
+    await act(async () => {
+      picked = await result.current.pickWorkspaceFolder();
+    });
+
+    expect(picked).toBe("C:/Projects/Draft");
+    expect(mockInvoke).toHaveBeenCalledWith(
+      "set_draft_workspace",
+      expect.objectContaining({
+        path: "C:/Projects/Draft",
+      })
+    );
+    expect(onChanged).toHaveBeenCalledWith("C:/Projects/Draft");
+  });
+
   it("다이얼로그 취소 시 set_session_workspace를 호출하지 않는다", async () => {
     mockDialogOpen.mockResolvedValueOnce(null);
 

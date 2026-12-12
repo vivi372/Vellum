@@ -433,6 +433,37 @@ pub async fn set_session_workspace(
     Ok(())
 }
 
+/// 새 대화 시작 전 임시 작업 폴더(`draft_workspace`)를 설정하거나 초기화합니다.
+#[tracing::instrument(skip(state), fields(path = ?path))]
+pub async fn set_draft_workspace(
+    state: &AppState,
+    path: Option<String>,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let normalized = normalize_workspace_path(path);
+    if let Some(ref target) = normalized {
+        let target_clone = target.clone();
+        let is_valid_dir = tokio::task::spawn_blocking(move || {
+            let p = Path::new(&target_clone);
+            p.exists() && p.is_dir()
+        })
+        .await
+        .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?;
+        if !is_valid_dir {
+            return Err(AppError::ToolNotFound(target.clone()));
+        }
+    }
+    let mut draft = state.draft_workspace.lock().await;
+    *draft = normalized.clone();
+    tracing::info!(
+        target: "vellum::service",
+        draft_workspace = ?normalized,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "임시 작업 폴더 설정 완료"
+    );
+    Ok(())
+}
+
 /// 세션의 활성 작업 폴더 루트를 조회합니다 (메모리 캐시 → DB `workspace_path` → `default_workspace_path` 폴백).
 #[tracing::instrument(skip(app, state), fields(session_id = %session_id))]
 pub async fn resolve_session_workspace_root(
@@ -443,7 +474,18 @@ pub async fn resolve_session_workspace_root(
     let started = Instant::now();
     let trimmed_id = session_id.trim().to_string();
     if trimmed_id.is_empty() {
-        return Err(AppError::SessionNotFound("빈 세션 ID".to_string()));
+        let draft = state.draft_workspace.lock().await.clone();
+        let resolved = match draft {
+            Some(ws) => Some(ws),
+            None => store::get_default_workspace_path(app)?,
+        };
+        tracing::info!(
+            target: "vellum::service",
+            has_workspace = resolved.is_some(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "새 대화(draft) 작업 폴더 루트 해석 완료"
+        );
+        return Ok(resolved.map(PathBuf::from));
     }
 
     {
@@ -507,13 +549,12 @@ pub async fn resolve_preview_workspace_root(
     session_id: Option<&str>,
 ) -> Result<PathBuf, AppError> {
     let started = Instant::now();
-    let target_sid = match session_id.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(sid) => Some(sid.to_string()),
-        None => state.last_active_session_id.lock().await.clone(),
-    };
-
-    let root_opt = if let Some(sid) = target_sid {
-        resolve_session_workspace_root(app, state, &sid).await?
+    let root_opt = if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+        resolve_session_workspace_root(app, state, sid).await?
+    } else if let Some(draft) = state.draft_workspace.lock().await.clone() {
+        Some(PathBuf::from(draft))
+    } else if let Some(last_sid) = state.last_active_session_id.lock().await.clone() {
+        resolve_session_workspace_root(app, state, &last_sid).await?
     } else {
         store::get_default_workspace_path(app)?.map(PathBuf::from)
     };

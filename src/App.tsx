@@ -15,6 +15,7 @@ import {
 import { PreviewPanel, usePreviewTabs } from "./features/preview";
 import {
   Sidebar,
+  setDraftWorkspace,
   useSessions,
   useWorkspaceExplorer,
   useWorkspacePicker,
@@ -55,6 +56,7 @@ function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
   const [sidebarResizing, setSidebarResizing] = useState(false);
+  const [draftWorkspacePath, setDraftWorkspacePath] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [insertedPathFeedback, setInsertedPathFeedback] = useState<
     string | null
@@ -176,8 +178,9 @@ function App() {
     [sessions, activeSessionId]
   );
 
-  const activeWorkspacePath =
-    activeSession?.workspacePath ?? settings?.defaultWorkspacePath ?? null;
+  const activeWorkspacePath = activeSession
+    ? (activeSession.workspacePath ?? settings?.defaultWorkspacePath ?? null)
+    : (draftWorkspacePath ?? settings?.defaultWorkspacePath ?? null);
 
   const {
     rootNodes,
@@ -194,7 +197,10 @@ function App() {
 
   const { pickWorkspaceFolder } = useWorkspacePicker({
     sessionId: activeSessionId,
-    onWorkspaceChanged: () => {
+    onWorkspaceChanged: (newPath) => {
+      if (!activeSessionId) {
+        setDraftWorkspacePath(newPath);
+      }
       runSafely(refreshSessions());
       runSafely(refreshTree());
     },
@@ -356,6 +362,8 @@ function App() {
   const handleCreateSession = useCallback(() => {
     initialSessionSelectedRef.current = true;
     provisionalSessionIdRef.current = null;
+    setDraftWorkspacePath(null);
+    runSafely(setDraftWorkspace(null));
     selectSession(null);
     setSidebarOpenMobile(false);
     chatInputRef.current?.focus();
@@ -407,8 +415,11 @@ function App() {
             resolve,
             reject,
           };
-          createNewSession()
+          createNewSession(
+            draftWorkspacePath ? { workspacePath: draftWorkspacePath } : undefined
+          )
             .then((created) => {
+              setDraftWorkspacePath(null);
               if (!created.id) {
                 pendingSendRef.current = null;
                 resolve();
@@ -501,6 +512,7 @@ function App() {
           activePreviewPath={activePreviewTab?.path ?? null}
           insertedPathFeedback={insertedPathFeedback}
           activeMcpCount={activeMcpCount}
+          canPickWorkspace={activeSessionId === null}
           onCloseMobile={() => setSidebarOpenMobile(false)}
           onCreateSession={handleCreateSession}
           onSelectSession={selectSession}
@@ -508,7 +520,11 @@ function App() {
           onRenameSession={handleRenameSession}
           onRefreshExplorer={() => runSafely(refreshTree())}
           onToggleFolder={(path) => runSafely(toggleFolder(path))}
-          onPickWorkspace={() => runSafely(pickWorkspaceFolder())}
+          onPickWorkspace={() => {
+            if (!activeSessionId) {
+              runSafely(pickWorkspaceFolder());
+            }
+          }}
           onOpenFile={handleOpenPreviewFile}
           onInsertPath={handleInsertPath}
           onResizingChange={setSidebarResizing}

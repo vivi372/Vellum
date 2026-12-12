@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { setSessionWorkspace } from "../api/sessionApi";
+import { setDraftWorkspace, setSessionWorkspace } from "../api/sessionApi";
 
 export interface UseWorkspacePickerOptions {
   sessionId: string | null;
@@ -24,7 +24,12 @@ export function useWorkspacePicker({
 
   const changeWorkspaceFolder = useCallback(
     async (path: string): Promise<void> => {
-      if (!sessionId || !path.trim()) {
+      if (!path.trim()) {
+        return;
+      }
+      if (!sessionId) {
+        await setDraftWorkspace(path);
+        onWorkspaceChanged?.(path);
         return;
       }
       await setSessionWorkspace({ sessionId, path });
@@ -34,10 +39,6 @@ export function useWorkspacePicker({
   );
 
   const pickWorkspaceFolder = useCallback(async (): Promise<string | null> => {
-    if (!sessionId) {
-      return null;
-    }
-
     setIsPicking(true);
     try {
       const selected = await open({

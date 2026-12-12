@@ -47,6 +47,7 @@ interface SidebarProps {
   activePreviewPath: string | null;
   insertedPathFeedback: string | null;
   activeMcpCount?: number;
+  canPickWorkspace?: boolean;
   onCloseMobile: () => void;
   onCreateSession: () => void;
   onSelectSession: (sessionId: string) => void;
@@ -80,6 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activePreviewPath,
   insertedPathFeedback,
   activeMcpCount = 0,
+  canPickWorkspace = true,
   onCloseMobile,
   onCreateSession,
   onSelectSession,
@@ -360,9 +362,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={handlePickWorkspaceClick}
-                title="작업 폴더 변경"
+                disabled={!canPickWorkspace}
+                title={
+                  canPickWorkspace
+                    ? "작업 폴더 선택"
+                    : "작업 폴더는 새 대화 시작 전에만 변경할 수 있습니다"
+                }
                 aria-label="작업 폴더 변경"
-                className="p-0.5 text-[var(--v-muted)] hover:text-[var(--v-ink)] rounded-none shrink-0"
+                className="p-0.5 text-[var(--v-muted)] hover:text-[var(--v-ink)] disabled:opacity-35 disabled:cursor-not-allowed rounded-none shrink-0"
               >
                 <Folder className="w-3 h-3" />
               </button>

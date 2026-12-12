@@ -46,15 +46,10 @@ export function useWorkspaceExplorer(
     setExpandedPaths({});
     setLoadingPaths({});
 
-    if (!sessionId) {
-      setIsLoadingRoot(false);
-      return;
-    }
-
     setIsLoadingRoot(true);
     try {
-      // workspacePath가 null이어도 백엔드의 default_workspace_path 폴백 트리를 조회
-      const nodes = await getWorkspaceTree({ sessionId });
+      // sessionId가 빈 상태(+ 새 대화)여도 draft_workspace 또는 default_workspace_path 트리를 조회
+      const nodes = await getWorkspaceTree({ sessionId: sessionId ?? "" });
       if (generationRef.current !== gen) {
         return;
       }
@@ -68,10 +63,6 @@ export function useWorkspaceExplorer(
 
   const toggleFolder = useCallback(
     async (folderPath: string): Promise<void> => {
-      if (!sessionId) {
-        return;
-      }
-
       const isCurrentlyExpanded = Boolean(expandedPaths[folderPath]);
       if (isCurrentlyExpanded) {
         setExpandedPaths((prev) => ({ ...prev, [folderPath]: false }));
@@ -89,7 +80,7 @@ export function useWorkspaceExplorer(
       setLoadingPaths((prev) => ({ ...prev, [folderPath]: true }));
       try {
         const children = await getWorkspaceTree({
-          sessionId,
+          sessionId: sessionId ?? "",
           subPath: folderPath,
         });
         if (generationRef.current !== gen) {

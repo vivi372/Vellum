@@ -56,6 +56,13 @@ export async function setSessionWorkspace(
   });
 }
 
+/** 새 대화 시작 전 임시 작업 폴더(`draft_workspace`)를 설정하거나 초기화합니다. */
+export async function setDraftWorkspace(path: string | null): Promise<void> {
+  return invokeCommand<void>("set_draft_workspace", {
+    path,
+  });
+}
+
 /** 작업 폴더 내 `.md`/`.html` 문서 및 일반 하위 폴더를 1뎁스 지연 로딩으로 조회합니다. */
 export async function getWorkspaceTree(
   payload: GetWorkspaceTreePayload
