@@ -420,6 +420,7 @@ function App() {
           )
             .then((created) => {
               setDraftWorkspacePath(null);
+              runSafely(setDraftWorkspace(null));
               if (!created.id) {
                 pendingSendRef.current = null;
                 resolve();
@@ -448,7 +449,14 @@ function App() {
       });
       runSafely(refreshSessions());
     },
-    [activeSessionId, appendMessage, createNewSession, refreshSessions, sendMessage]
+    [
+      activeSessionId,
+      appendMessage,
+      createNewSession,
+      draftWorkspacePath,
+      refreshSessions,
+      sendMessage,
+    ]
   );
 
   const handleSaveSettings = useCallback(
