@@ -434,7 +434,7 @@ pub async fn generate_short_text(
             }
         ],
         "generationConfig": {
-            "maxOutputTokens": 64,
+            "maxOutputTokens": 256,
             "temperature": 0.3
         }
     });
