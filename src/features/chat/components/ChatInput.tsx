@@ -2,14 +2,18 @@
 
 import type React from "react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ArrowUp, Square } from "lucide-react";
-import { insertPathAtCursor } from "../helpers/chatHelper";
+import { ArrowUp, FileText, Square, X } from "lucide-react";
+import {
+  formatMessageWithAttachedFiles,
+  insertPathAtCursor,
+} from "../helpers/chatHelper";
 import { useSkillMention } from "../hooks/useSkillMention";
 import type { SkillMentionOption } from "../types/skillApproval";
 import { SkillMentionPopover } from "./SkillMentionPopover";
 
 export interface ChatInputHandle {
   insertAtCursor: (text: string) => void;
+  attachFile: (relativePath: string) => void;
   focus: () => void;
 }
 
@@ -42,7 +46,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     ref
   ) {
     const [inputValue, setInputValue] = useState("");
+    const [attachedFiles, setAttachedFiles] = useState<string[]>([]);
     const inputValueRef = useRef("");
+    const attachedFilesRef = useRef<string[]>([]);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const cursorPosRef = useRef<{ start: number; end: number }>({
       start: 0,
@@ -82,6 +88,23 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
               el.focus();
               el.setSelectionRange(nextCursor, nextCursor);
             }
+          });
+        },
+        attachFile: (relativePath: string) => {
+          const trimmed = relativePath.trim();
+          if (!trimmed) {
+            return;
+          }
+          setAttachedFiles((prev) => {
+            if (prev.includes(trimmed)) {
+              return prev;
+            }
+            const next = [...prev, trimmed];
+            attachedFilesRef.current = next;
+            return next;
+          });
+          requestAnimationFrame(() => {
+            textareaRef.current?.focus();
           });
         },
         focus: () => {
@@ -132,16 +155,28 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       );
     };
 
+    const handleRemoveAttachedFile = (targetPath: string) => {
+      setAttachedFiles((prev) => {
+        const next = prev.filter((item) => item !== targetPath);
+        attachedFilesRef.current = next;
+        return next;
+      });
+    };
+
     const handleSendClick = async () => {
       const trimmed = inputValueRef.current.trim();
-      if (!trimmed || isStreaming || disabled) {
+      const files = attachedFilesRef.current;
+      if ((!trimmed && files.length === 0) || isStreaming || disabled) {
         return;
       }
+      const payload = formatMessageWithAttachedFiles(trimmed, files);
       try {
-        await onSend(trimmed);
+        await onSend(payload);
         inputValueRef.current = "";
+        attachedFilesRef.current = [];
         cursorPosRef.current = { start: 0, end: 0 };
         setInputValue("");
+        setAttachedFiles([]);
         closeMention();
       } catch {
         // IPC 오류 시 사용자가 작성한 입력 내용을 유지해 재전송할 수 있게 합니다.
@@ -190,6 +225,28 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
               onClick={handleContainerClick}
               className="bg-[var(--v-paper)] border border-[var(--v-border)] focus-within:border-[var(--v-border-hover)] rounded-none p-3 cursor-text transition-colors duration-150"
             >
+            {attachedFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pb-2 mb-2 border-b border-[var(--v-subtle)]">
+                {attachedFiles.map((filePath) => (
+                  <span
+                    key={filePath}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[var(--v-subtle)] border border-[var(--v-border)] text-[11.5px] font-mono text-[var(--v-ink)]"
+                    title={filePath}
+                  >
+                    <FileText className="w-3 h-3 text-[var(--v-accent)] shrink-0" />
+                    <span className="max-w-[220px] truncate">{filePath}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachedFile(filePath)}
+                      aria-label={`${filePath} 첨부 제거`}
+                      className="text-[var(--v-muted)] hover:text-[var(--v-ink)]"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <textarea
               ref={textareaRef}
               rows={3}
@@ -228,7 +285,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                 <button
                   type="button"
                   onClick={() => void handleSendClick()}
-                  disabled={!inputValue.trim() || disabled}
+                  disabled={(!inputValue.trim() && attachedFiles.length === 0) || disabled}
                   className="flex items-center gap-1.5 px-3 py-1 bg-[var(--v-btn-primary-bg)] hover:bg-[#4F46E5] hover:text-white disabled:bg-[var(--v-subtle)] disabled:text-[var(--v-muted)] text-[var(--v-btn-primary-text)] rounded-none font-mono text-[11px] font-medium transition-colors duration-150"
                 >
                   <span>SEND</span>

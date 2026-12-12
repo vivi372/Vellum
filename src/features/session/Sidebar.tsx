@@ -17,6 +17,23 @@ import type { Session, WorkspaceTreeNode } from "./types/session";
 import { SessionItem } from "./components/SessionItem";
 import { WorkspaceExplorerTree } from "./components/WorkspaceExplorerTree";
 
+const SIDEBAR_DEFAULT_WIDTH = 260;
+const SIDEBAR_MIN_WIDTH = 220;
+const SIDEBAR_MAX_WIDTH = 400;
+const SIDEBAR_WIDTH_STORAGE_KEY = "vellum:sidebarWidth";
+
+function readInitialSidebarWidth(): number {
+  if (typeof window === "undefined") {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+  const raw = window.localStorage?.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
+  const parsed = raw ? Number(raw) : NaN;
+  if (!Number.isFinite(parsed)) {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(parsed)));
+}
+
 interface SidebarProps {
   isOpenMobile: boolean;
   sessions: Session[];
@@ -39,7 +56,8 @@ interface SidebarProps {
   onToggleFolder: (folderPath: string) => void;
   onPickWorkspace: () => void;
   onOpenFile: (filePath: string) => void;
-  onInsertPath: (relativePath: string) => void;
+  onInsertPath: (relativePath: string, options?: { insertAsText?: boolean }) => void;
+  onResizingChange?: (resizing: boolean) => void;
   onDeleteWorkspaceItem?: (targetPath: string) => void;
   onMoveWorkspaceItem?: (sourcePath: string, targetDirPath: string | null) => void;
   onImportWorkspaceFiles?: (sourcePaths: string[]) => void;
@@ -72,6 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onPickWorkspace,
   onOpenFile,
   onInsertPath,
+  onResizingChange,
   onDeleteWorkspaceItem,
   onMoveWorkspaceItem,
   onImportWorkspaceFiles,
@@ -81,9 +100,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [explorerAccordionOpen, setExplorerAccordionOpen] = useState(true);
   const [isExternalDragOver, setIsExternalDragOver] = useState(false);
   const [isRootMoveOver, setIsRootMoveOver] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(readInitialSidebarWidth);
+  const [isResizing, setIsResizing] = useState(false);
   const explorerContainerRef = useRef<HTMLDivElement | null>(null);
   const onImportRef = useRef(onImportWorkspaceFiles);
   onImportRef.current = onImportWorkspaceFiles;
+  const onResizingChangeRef = useRef(onResizingChange);
+  onResizingChangeRef.current = onResizingChange;
 
   // Tauri WebView 외부 OS 파일 탐색기 드래그 앤 드롭 이벤트 구독
   useEffect(() => {
@@ -179,9 +202,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onRefreshExplorer();
   };
 
+  const handleResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) {
+      return;
+    }
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    let latestWidth = startWidth;
+    setIsResizing(true);
+    onResizingChangeRef.current?.(true);
+    document.body.style.userSelect = "none";
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const next = Math.min(
+        SIDEBAR_MAX_WIDTH,
+        Math.max(SIDEBAR_MIN_WIDTH, Math.round(startWidth + (moveEvent.clientX - startX)))
+      );
+      latestWidth = next;
+      setSidebarWidth(next);
+    };
+
+    const handlePointerUp = () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      document.body.style.userSelect = "";
+      setIsResizing(false);
+      onResizingChangeRef.current?.(false);
+      try {
+        window.localStorage?.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(latestWidth));
+      } catch {
+        // 스토리지 접근 불가 환경에서는 무시
+      }
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+  };
+
+  const handleResizeDoubleClick = () => {
+    setSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+    try {
+      window.localStorage?.setItem(
+        SIDEBAR_WIDTH_STORAGE_KEY,
+        String(SIDEBAR_DEFAULT_WIDTH)
+      );
+    } catch {
+      // 스토리지 접근 불가 환경에서는 무시
+    }
+  };
+
   return (
     <aside
-      className={`${mobileClass} fixed md:static inset-y-0 left-0 z-40 w-60 bg-[var(--v-paper)] border-r border-[var(--v-border)] flex flex-col shrink-0 transition-transform duration-150 ease-out`}
+      style={{ "--sidebar-w": `${sidebarWidth}px` } as React.CSSProperties}
+      className={`${mobileClass} fixed md:static inset-y-0 left-0 z-40 w-60 md:w-[var(--sidebar-w)] bg-[var(--v-paper)] border-r border-[var(--v-border)] flex flex-col shrink-0 transition-transform duration-150 ease-out relative`}
     >
       {/* 새 대화 버튼 */}
       <div className="p-2.5 border-b border-[var(--v-border)] shrink-0">
@@ -343,6 +419,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </button>
       </div>
+
+      {/* 데스크톱 사이드바 우측 너비 조절 핸들 (220px ~ 400px, 더블클릭 시 260px 원복) */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="사이드바 너비 조절"
+        title="드래그하여 사이드바 너비 조절 (더블클릭 시 기본 너비 복원)"
+        onPointerDown={handleResizeStart}
+        onDoubleClick={handleResizeDoubleClick}
+        className={`hidden md:block absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-20 transition-colors ${
+          isResizing
+            ? "bg-[var(--v-accent)]/60"
+            : "hover:bg-[var(--v-accent)]/35"
+        }`}
+      />
     </aside>
   );
 };

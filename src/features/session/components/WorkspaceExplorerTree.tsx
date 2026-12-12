@@ -35,7 +35,7 @@ interface WorkspaceExplorerTreeProps {
   draggingSourcePath?: string | null;
   onToggleFolder: (folderPath: string) => void;
   onOpenFile: (filePath: string) => void;
-  onInsertPath: (relativePath: string) => void;
+  onInsertPath: (relativePath: string, options?: { insertAsText?: boolean }) => void;
   onStartPointerDrag?: (
     e: React.PointerEvent<HTMLElement>,
     node: WorkspaceTreeNode
@@ -121,7 +121,7 @@ const ExplorerNodeItem: React.FC<ExplorerNodeItemProps> = ({
           ) : (
             <Folder className="w-3.5 h-3.5 text-[var(--v-muted)] shrink-0" />
           )}
-          <span className="font-mono text-[11.5px] truncate flex-1">
+          <span className="font-mono text-[11.5px] truncate flex-1" title={node.name}>
             {node.name}
           </span>
           {isLoading && (
@@ -170,7 +170,7 @@ const ExplorerNodeItem: React.FC<ExplorerNodeItemProps> = ({
 
   const handleInsertClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    onInsertPath(relativePath);
+    onInsertPath(relativePath, { insertAsText: e.shiftKey });
   };
 
   const handleInsertPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -198,14 +198,16 @@ const ExplorerNodeItem: React.FC<ExplorerNodeItemProps> = ({
         {!isHtml && !isCsv && !isXlsx && (
           <FileText className="w-3.5 h-3.5 text-[var(--v-muted)] shrink-0" />
         )}
-        <span className="font-mono text-[11.5px] truncate">{node.name}</span>
+        <span className="font-mono text-[11.5px] truncate" title={node.name}>
+          {node.name}
+        </span>
       </span>
 
       <button
         type="button"
         onPointerDown={handleInsertPointerDown}
         onClick={handleInsertClick}
-        title={`입력창 커서 위치에 "${relativePath}" 삽입`}
+        title={`클릭: 파일 첨부 칩 추가 · Shift+클릭: 커서 위치에 "${relativePath}" 삽입`}
         aria-label={`${relativePath} 상대 경로 삽입`}
         className={`p-0.5 border rounded-none shrink-0 transition-all duration-150 ${insertBtnClass}`}
       >

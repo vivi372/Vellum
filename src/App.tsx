@@ -54,6 +54,7 @@ interface PendingSendItem {
 function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
+  const [sidebarResizing, setSidebarResizing] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [insertedPathFeedback, setInsertedPathFeedback] = useState<
     string | null
@@ -374,13 +375,20 @@ function App() {
     [renameSessionTitle]
   );
 
-  const handleInsertPath = useCallback((relativePath: string) => {
-    chatInputRef.current?.insertAtCursor(relativePath);
-    setInsertedPathFeedback(relativePath);
-    setTimeout(() => {
-      setInsertedPathFeedback((prev) => (prev === relativePath ? null : prev));
-    }, 1200);
-  }, []);
+  const handleInsertPath = useCallback(
+    (relativePath: string, options?: { insertAsText?: boolean }) => {
+      if (options?.insertAsText) {
+        chatInputRef.current?.insertAtCursor(relativePath);
+      } else {
+        chatInputRef.current?.attachFile(relativePath);
+      }
+      setInsertedPathFeedback(relativePath);
+      setTimeout(() => {
+        setInsertedPathFeedback((prev) => (prev === relativePath ? null : prev));
+      }, 1200);
+    },
+    []
+  );
 
   const handleOpenPreviewFile = useCallback(
     (filePath: string) => {
@@ -503,13 +511,18 @@ function App() {
           onPickWorkspace={() => runSafely(pickWorkspaceFolder())}
           onOpenFile={handleOpenPreviewFile}
           onInsertPath={handleInsertPath}
+          onResizingChange={setSidebarResizing}
           onDeleteWorkspaceItem={(path) => runSafely(deleteItem(path))}
           onMoveWorkspaceItem={(src, dir) => runSafely(moveItem(src, dir))}
           onImportWorkspaceFiles={(paths) => runSafely(importExternalFiles(paths))}
           onOpenSettings={() => setIsSettingsOpen(true)}
         />
 
-        <main className={`flex-1 min-w-0 grid ${splitGridClass} overflow-hidden`}>
+        <main
+          className={`flex-1 min-w-0 grid ${splitGridClass} overflow-hidden ${
+            sidebarResizing ? "pointer-events-none select-none" : ""
+          }`}
+        >
           <ChatArea
             sessionId={activeSessionId}
             sessionTitle={activeSession?.title ?? "새 대화"}

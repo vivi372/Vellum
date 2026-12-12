@@ -113,3 +113,21 @@ export function insertPathAtCursor(
   const nextCursor = before.length + token.length;
   return { nextValue, nextCursor };
 }
+
+/**
+ * 첨부 파일 칩 목록을 사용자 메시지 본문과 명확히 분리된 `[첨부 파일]` 블록으로 조합합니다.
+ */
+export function formatMessageWithAttachedFiles(
+  message: string,
+  attachedFiles: string[]
+): string {
+  const trimmedMsg = message.trim();
+  if (attachedFiles.length === 0) {
+    return trimmedMsg;
+  }
+  const fileLines = attachedFiles.map((path) => `- \`${path}\``).join("\n");
+  if (!trimmedMsg) {
+    return `[첨부 파일]\n${fileLines}`;
+  }
+  return `[첨부 파일]\n${fileLines}\n\n${trimmedMsg}`;
+}

@@ -142,7 +142,7 @@ describe("App Unit 6 UI 바인딩", () => {
       expect(screen.getByText("report.md")).toBeTruthy();
     });
 
-    // 1) 탐색기 + 버튼 클릭 시 Windows verbatim 접두사가 제거된 상대 경로 삽입
+    // 1) 탐색기 + 버튼 일반 클릭 시 첨부 칩 추가, Shift+클릭 시 커서 위치에 상대 경로 텍스트 삽입
     const insertBtn = screen.getByLabelText("docs/report.md 상대 경로 삽입");
     await act(async () => {
       fireEvent.click(insertBtn);
@@ -150,6 +150,14 @@ describe("App Unit 6 UI 바인딩", () => {
     const textarea = screen.getByPlaceholderText(
       /로컬 문서 작업/
     ) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("");
+    const removeChipBtn = screen.getByLabelText("docs/report.md 첨부 제거");
+    expect(removeChipBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(removeChipBtn);
+      fireEvent.click(insertBtn, { shiftKey: true });
+    });
     expect(textarea.value).toBe("docs/report.md ");
 
     // 2) 탐색기 파일 클릭 시 read_preview_file 호출 및 우측 프리뷰 패널 열림
