@@ -1,3 +1,5 @@
+pub mod xlsx_helper;
+
 use std::path::{Component, Path, PathBuf};
 
 use crate::shared::error::AppError;
@@ -8,11 +10,16 @@ const IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target", ".next", "dist
 /// 프리뷰 CSV 안전 용량 상한 (2MB)
 pub const PREVIEW_CSV_MAX_BYTES: usize = 2 * 1024 * 1024;
 
-/// 탐색기/프리뷰 대상 문서 확장자(`.md`, `.html`, `.csv`)인지 판별합니다.
+/// 탐색기/프리뷰 대상 문서 확장자(`.md`, `.html`, `.csv`, `.xlsx`)인지 판별합니다.
 pub fn is_previewable_doc_ext(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "html" | "csv"))
+        .map(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "md" | "html" | "csv" | "xlsx"
+            )
+        })
         .unwrap_or(false)
 }
 
@@ -21,6 +28,14 @@ pub fn is_csv_ext(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|ext| ext.eq_ignore_ascii_case("csv"))
+        .unwrap_or(false)
+}
+
+/// `.xlsx` 확장자 여부를 판별합니다.
+pub fn is_xlsx_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("xlsx"))
         .unwrap_or(false)
 }
 

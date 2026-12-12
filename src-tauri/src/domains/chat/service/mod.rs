@@ -1326,6 +1326,7 @@ fn spawn_agent_loop_task(params: AgentLoopLaunchParams, span: tracing::Span) {
                                             path: preview.path,
                                             file_name: preview.file_name,
                                             content: preview.content,
+                                            workbook_data: preview.workbook_data,
                                             truncated: preview.truncated,
                                             highlight: preview.highlight,
                                         },

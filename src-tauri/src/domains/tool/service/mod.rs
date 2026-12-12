@@ -10,9 +10,9 @@ use crate::domains::session::service as session_service;
 use crate::domains::skill::service as skill_service;
 use crate::domains::tool::helper::{
     PREVIEW_CSV_MAX_BYTES, decode_csv_bytes, is_csv_ext, is_ignored_dir_name,
-    is_inside_html_reference_dir, is_inside_skills_dir, is_previewable_doc_ext,
+    is_inside_html_reference_dir, is_inside_skills_dir, is_previewable_doc_ext, is_xlsx_ext,
     resolve_html_reference_dir, resolve_path_within_root, resolve_read_only_reference_file,
-    slice_lines, strip_windows_verbatim,
+    slice_lines, strip_windows_verbatim, xlsx_helper,
 };
 use crate::domains::tool::model::{
     PreviewHighlight, PreviewTriggerData, ReadPreviewFileResponse, ToolDefinition,
@@ -594,11 +594,21 @@ pub fn open_preview(
         }
         if !is_previewable_doc_ext(&resolved) {
             return Err(AppError::ToolExecutionFailed(
-                "프리뷰는 .md, .html 또는 .csv 파일만 지원합니다.".to_string(),
+                "프리뷰는 .md, .html, .csv 또는 .xlsx 파일만 지원합니다.".to_string(),
             ));
         }
 
-        let (content, truncated) = read_preview_content_and_truncated(&resolved)?;
+        let (content, workbook_data, truncated) = if is_xlsx_ext(&resolved) {
+            let (wb, was_truncated) = xlsx_helper::build_univer_workbook_from_xlsx(&resolved)?;
+            (
+                String::new(),
+                Some(wb),
+                if was_truncated { Some(true) } else { None },
+            )
+        } else {
+            let (text, trunc) = read_preview_content_and_truncated(&resolved)?;
+            (text, None, trunc)
+        };
         let file_name = resolved
             .file_name()
             .and_then(|n| n.to_str())
@@ -609,6 +619,7 @@ pub fn open_preview(
             path: resolved.to_string_lossy().to_string(),
             file_name: file_name.clone(),
             content,
+            workbook_data,
             truncated,
             highlight,
         };
@@ -722,6 +733,7 @@ fn build_preview_trigger_from_content(resolved: &Path, content: &str) -> Preview
             path: resolved.to_string_lossy().to_string(),
             file_name,
             content: truncated_content,
+            workbook_data: None,
             truncated: Some(true),
             highlight: None,
         };
@@ -731,9 +743,43 @@ fn build_preview_trigger_from_content(resolved: &Path, content: &str) -> Preview
         path: resolved.to_string_lossy().to_string(),
         file_name,
         content: content.to_string(),
+        workbook_data: None,
         truncated: None,
         highlight: None,
     }
+}
+
+/// 쓰기 작업 전 HTML 레퍼런스 및 전역 스킬 격리 폴더에 대한 수정을 차단합니다.
+fn ensure_writable_workspace_path(resolved: &Path) -> Result<(), AppError> {
+    if is_inside_html_reference_dir(resolved, None) {
+        return Err(AppError::ToolPathOutOfScope(
+            "읽기 전용 HTML 레퍼런스 폴더에는 쓰기 작업을 할 수 없습니다.".to_string(),
+        ));
+    }
+    if is_inside_skills_dir(resolved, None) {
+        return Err(AppError::ToolPathOutOfScope(
+            "전역 스킬 격리 폴더에는 일반/엑셀 도구의 쓰기 작업을 할 수 없습니다.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// `.xlsx` 파일 변경 후 우측 프리뷰 자동 갱신용 `PreviewTriggerData`를 생성합니다.
+fn build_xlsx_preview_trigger(resolved: &Path) -> Result<PreviewTriggerData, AppError> {
+    let (wb, was_truncated) = xlsx_helper::build_univer_workbook_from_xlsx(resolved)?;
+    let file_name = resolved
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("workbook.xlsx")
+        .to_string();
+    Ok(PreviewTriggerData {
+        path: resolved.to_string_lossy().to_string(),
+        file_name,
+        content: String::new(),
+        workbook_data: Some(wb),
+        truncated: if was_truncated { Some(true) } else { None },
+        highlight: None,
+    })
 }
 
 /// 프리뷰 파일(`.md`/`.html`/`.csv`) 내용을 읽습니다 (`.csv`는 UTF-8→EUC-KR 폴백 및 용량 상한 적용).
@@ -766,7 +812,17 @@ pub fn read_preview_file(root: &Path, path: &str) -> Result<ReadPreviewFileRespo
                 "전역 스킬 격리 폴더(references/skills/)는 프리뷰로 열 수 없습니다.".to_string(),
             ));
         }
-        let (content, truncated) = read_preview_content_and_truncated(&resolved)?;
+        let (content, workbook_data, truncated) = if is_xlsx_ext(&resolved) {
+            let (wb, was_truncated) = xlsx_helper::build_univer_workbook_from_xlsx(&resolved)?;
+            (
+                String::new(),
+                Some(wb),
+                if was_truncated { Some(true) } else { None },
+            )
+        } else {
+            let (text, trunc) = read_preview_content_and_truncated(&resolved)?;
+            (text, None, trunc)
+        };
         let file_name = resolved
             .file_name()
             .and_then(|n| n.to_str())
@@ -777,6 +833,7 @@ pub fn read_preview_file(root: &Path, path: &str) -> Result<ReadPreviewFileRespo
             path: resolved.to_string_lossy().to_string(),
             file_name,
             content,
+            workbook_data,
             truncated,
         })
     })();
@@ -922,14 +979,15 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "open_preview".to_string(),
-            description: "작업 폴더 내 .md/.html/.csv 파일을 우측 라이브 프리뷰 패널로 열고 선택적 하이라이트를 표시합니다.".to_string(),
+            description: "작업 폴더 내 .md/.html/.csv/.xlsx 파일을 우측 라이브 프리뷰 패널로 열고 선택적 하이라이트를 표시합니다.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "열어볼 .md, .html 또는 .csv 파일 경로" },
+                    "path": { "type": "string", "description": "열어볼 .md, .html, .csv 또는 .xlsx 파일 경로" },
                     "query": { "type": "string", "description": "강조할 검색 키워드 (선택)" },
                     "startLine": { "type": "integer", "description": "강조 시작 줄 번호 (선택)" },
-                    "endLine": { "type": "integer", "description": "강조 종료 줄 번호 (선택)" }
+                    "endLine": { "type": "integer", "description": "강조 종료 줄 번호 (선택)" },
+                    "sheet": { "type": "string", "description": ".xlsx 파일에서 활성화할 시트명 (선택)" }
                 },
                 "required": ["path"]
             }),
@@ -1028,6 +1086,134 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
                     "content": { "type": "string", "description": "저장할 전체 내용" }
                 },
                 "required": ["path", "content"]
+            }),
+        },
+        ToolDefinition {
+            name: "xlsx_export_sql".to_string(),
+            description: ".xlsx 시트 데이터를 이스케이프된 INSERT 또는 UPSERT SQL 문으로 변환합니다. out_path(.md 등)를 지정하면 파일 저장 후 프리뷰를 갱신합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "원본 .xlsx 파일 경로" },
+                    "sheet": { "type": "string", "description": "대상 시트명 (생략 시 첫 번째 시트)" },
+                    "table": { "type": "string", "description": "대상 SQL 테이블명" },
+                    "mapping": {
+                        "type": "object",
+                        "description": "엑셀 헤더명 → SQL 컬럼명 매핑 객체 (생략 시 1:1 매핑)"
+                    },
+                    "mode": { "type": "string", "enum": ["insert", "upsert"], "description": "SQL 생성 모드 (기본 insert)" },
+                    "dialect": { "type": "string", "enum": ["sqlite", "postgres", "mysql"], "description": "UPSERT 방언 (기본 sqlite/postgres ON CONFLICT)" },
+                    "conflict_cols": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "ON CONFLICT 대상 컬럼 목록"
+                    },
+                    "out_path": { "type": "string", "description": "저장할 파일 경로 (.md 지정 시 코드블록 저장 및 프리뷰 갱신, 생략 시 텍스트 반환)" }
+                },
+                "required": ["path", "table"]
+            }),
+        },
+        ToolDefinition {
+            name: "xlsx_format".to_string(),
+            description: ".xlsx 시트 범위에 배경색, 글자색, 굵게, 표시 형식, 열 너비 자동 맞춤, 첫 행 틀 고정을 적용하고 프리뷰를 갱신합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "대상 .xlsx 파일 경로" },
+                    "sheet": { "type": "string", "description": "대상 시트명 (생략 시 첫 번째 시트)" },
+                    "range": { "type": "string", "description": "적용할 셀/범위 (예: A1:D1, 생략 시 사용된 전체 범위)" },
+                    "style": {
+                        "type": "object",
+                        "properties": {
+                            "bg_color": { "type": "string", "description": "배경색 #RRGGBB" },
+                            "font_color": { "type": "string", "description": "글자색 #RRGGBB" },
+                            "bold": { "type": "boolean" },
+                            "number_format": { "type": "string", "description": "표시 형식 (예: #,##0, yyyy-mm-dd, @)" },
+                            "auto_fit_cols": { "type": "boolean" },
+                            "freeze_header": { "type": "boolean" }
+                        }
+                    }
+                },
+                "required": ["path", "style"]
+            }),
+        },
+        ToolDefinition {
+            name: "xlsx_inspect".to_string(),
+            description: ".xlsx 파일의 시트 목록, 행·열 크기, 컬럼 헤더, 샘플 N행을 빠르게 파악합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "조회할 .xlsx 파일 경로" },
+                    "sample_rows": { "type": "integer", "description": "샘플 행 수 (기본 5, 최대 50)" }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
+            name: "xlsx_query".to_string(),
+            description: ".xlsx 시트 데이터를 조건 필터링, 특정 열 추출, 정렬하여 조회합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "조회할 .xlsx 파일 경로" },
+                    "sheet": { "type": "string", "description": "대상 시트명 (생략 시 첫 번째 시트)" },
+                    "filter": {
+                        "type": "array",
+                        "description": "필터 조건 배열 [{ col, op: eq|neq|gt|gte|lt|lte|contains, value }]",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "col": { "type": "string" },
+                                "op": { "type": "string", "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "contains"] },
+                                "value": { "type": "string" }
+                            },
+                            "required": ["col", "op", "value"]
+                        }
+                    },
+                    "select_cols": { "type": "array", "items": { "type": "string" } },
+                    "sort_by": { "type": "string" },
+                    "sort_order": { "type": "string", "enum": ["asc", "desc"] },
+                    "limit": { "type": "integer", "description": "최대 반환 행 수 (기본 100)" }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
+            name: "xlsx_read_range".to_string(),
+            description: ".xlsx 특정 시트의 데이터를 offset·limit 페이지네이션 단위로 읽습니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "조회할 .xlsx 파일 경로" },
+                    "sheet": { "type": "string", "description": "대상 시트명 (생략 시 첫 번째 시트)" },
+                    "offset": { "type": "integer", "description": "건너뛸 행 수 (0부터 시작, 기본 0)" },
+                    "limit": { "type": "integer", "description": "조회할 행 수 (기본 100, 최대 500)" }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
+            name: "xlsx_update_cells".to_string(),
+            description: ".xlsx 파일의 셀 값 또는 수식(=...)을 수정하거나 새 시트·신규 .xlsx 파일을 생성하고 프리뷰를 갱신합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "대상 .xlsx 파일 경로 (없으면 신규 생성)" },
+                    "sheet": { "type": "string", "description": "대상 시트명 (없으면 새 시트 추가)" },
+                    "updates": {
+                        "type": "array",
+                        "description": "수정할 셀 목록 [{ cell: 'A1', value: '...' }]",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "cell": { "type": "string" },
+                                "value": { "type": "string" }
+                            },
+                            "required": ["cell", "value"]
+                        }
+                    }
+                },
+                "required": ["path", "sheet", "updates"]
             }),
         },
     ]
@@ -1286,15 +1472,18 @@ pub async fn execute_tool_call(
             let query = arg_str(args, "query").map(str::to_string);
             let start_line = arg_usize(args, "startLine").or_else(|| arg_usize(args, "start_line"));
             let end_line = arg_usize(args, "endLine").or_else(|| arg_usize(args, "end_line"));
-            let highlight = if query.is_some() || start_line.is_some() || end_line.is_some() {
-                Some(PreviewHighlight {
-                    query,
-                    start_line,
-                    end_line,
-                })
-            } else {
-                None
-            };
+            let sheet = arg_str(args, "sheet").map(str::to_string);
+            let highlight =
+                if query.is_some() || start_line.is_some() || end_line.is_some() || sheet.is_some() {
+                    Some(PreviewHighlight {
+                        query,
+                        start_line,
+                        end_line,
+                        sheet,
+                    })
+                } else {
+                    None
+                };
             let blocking_span = tracing::Span::current();
             tokio::task::spawn_blocking(move || {
                 let _guard = blocking_span.enter();
@@ -1332,6 +1521,287 @@ pub async fn execute_tool_call(
                 }),
                 preview: None,
             })
+        }
+        "xlsx_inspect" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let sample_rows = arg_usize(args, "sample_rows")
+                .or_else(|| arg_usize(args, "sampleRows"))
+                .unwrap_or(5);
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                let resolved = resolve_path_within_root(&root, &path)?;
+                let output = xlsx_helper::inspect_xlsx(&resolved, sample_rows)?;
+                Ok(ToolExecutionResult {
+                    success: true,
+                    output,
+                    preview: None,
+                })
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "xlsx_read_range" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let sheet = arg_str(args, "sheet").map(str::to_string);
+            let offset = arg_usize(args, "offset").unwrap_or(0);
+            let limit = arg_usize(args, "limit").unwrap_or(100);
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                let resolved = resolve_path_within_root(&root, &path)?;
+                let output = xlsx_helper::read_xlsx_range(&resolved, sheet.as_deref(), offset, limit)?;
+                Ok(ToolExecutionResult {
+                    success: true,
+                    output,
+                    preview: None,
+                })
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "xlsx_query" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let sheet = arg_str(args, "sheet").map(str::to_string);
+            let filter = args.get("filter").cloned();
+            let select_cols: Option<Vec<String>> = args
+                .get("select_cols")
+                .or_else(|| args.get("selectCols"))
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect()
+                });
+            let sort_by = arg_str(args, "sort_by")
+                .or_else(|| arg_str(args, "sortBy"))
+                .map(str::to_string);
+            let sort_order = arg_str(args, "sort_order")
+                .or_else(|| arg_str(args, "sortOrder"))
+                .map(str::to_string);
+            let limit = arg_usize(args, "limit").unwrap_or(100);
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                let resolved = resolve_path_within_root(&root, &path)?;
+                let output = xlsx_helper::query_xlsx(
+                    &resolved,
+                    sheet.as_deref(),
+                    filter.as_ref(),
+                    select_cols.as_deref(),
+                    sort_by.as_deref(),
+                    sort_order.as_deref(),
+                    limit,
+                )?;
+                Ok(ToolExecutionResult {
+                    success: true,
+                    output,
+                    preview: None,
+                })
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "xlsx_update_cells" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let sheet = arg_str(args, "sheet")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("sheet 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let raw_updates = args
+                .get("updates")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    AppError::ToolXlsxInvalidArg("updates 배열이 필요합니다.".to_string())
+                })?;
+            let mut updates = Vec::with_capacity(raw_updates.len());
+            for item in raw_updates {
+                let cell = item
+                    .get("cell")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        AppError::ToolXlsxInvalidArg("updates 항목에 cell이 필요합니다.".to_string())
+                    })?
+                    .to_string();
+                let value = item.get("value").cloned().unwrap_or(Value::Null);
+                updates.push(xlsx_helper::CellUpdateItem { cell, value });
+            }
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                let resolved = resolve_path_within_root(&root, &path)?;
+                ensure_writable_workspace_path(&resolved)?;
+                let output = xlsx_helper::update_xlsx_cells(&resolved, &sheet, &updates)?;
+                let preview = build_xlsx_preview_trigger(&resolved)?;
+                Ok(ToolExecutionResult {
+                    success: true,
+                    output,
+                    preview: Some(preview),
+                })
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "xlsx_format" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let sheet = arg_str(args, "sheet").map(str::to_string);
+            let range = arg_str(args, "range").map(str::to_string);
+            let style_val = args.get("style").cloned().unwrap_or_else(|| json!({}));
+            let style = xlsx_helper::XlsxFormatStyle {
+                bg_color: style_val
+                    .get("bg_color")
+                    .or_else(|| style_val.get("bgColor"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                font_color: style_val
+                    .get("font_color")
+                    .or_else(|| style_val.get("fontColor"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                bold: style_val.get("bold").and_then(|v| v.as_bool()),
+                number_format: style_val
+                    .get("number_format")
+                    .or_else(|| style_val.get("numberFormat"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                auto_fit_cols: style_val
+                    .get("auto_fit_cols")
+                    .or_else(|| style_val.get("autoFitCols"))
+                    .and_then(|v| v.as_bool()),
+                freeze_header: style_val
+                    .get("freeze_header")
+                    .or_else(|| style_val.get("freezeHeader"))
+                    .and_then(|v| v.as_bool()),
+            };
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                let resolved = resolve_path_within_root(&root, &path)?;
+                ensure_writable_workspace_path(&resolved)?;
+                let output = xlsx_helper::format_xlsx(
+                    &resolved,
+                    sheet.as_deref(),
+                    range.as_deref(),
+                    &style,
+                )?;
+                let preview = build_xlsx_preview_trigger(&resolved)?;
+                Ok(ToolExecutionResult {
+                    success: true,
+                    output,
+                    preview: Some(preview),
+                })
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
+        }
+        "xlsx_export_sql" => {
+            let root =
+                session_service::resolve_preview_workspace_root(app, state, Some(session_id))
+                    .await?;
+            let path = arg_str(args, "path")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("path 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let sheet = arg_str(args, "sheet").map(str::to_string);
+            let table = arg_str(args, "table")
+                .ok_or_else(|| AppError::ToolXlsxInvalidArg("table 인자가 필요합니다.".to_string()))?
+                .to_string();
+            let mapping = args.get("mapping").cloned();
+            let mode = arg_str(args, "mode").map(str::to_string);
+            let dialect = arg_str(args, "dialect").map(str::to_string);
+            let conflict_cols: Option<Vec<String>> = args
+                .get("conflict_cols")
+                .or_else(|| args.get("conflictCols"))
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect()
+                });
+            let out_path = arg_str(args, "out_path")
+                .or_else(|| arg_str(args, "outPath"))
+                .map(str::to_string);
+            let blocking_span = tracing::Span::current();
+            tokio::task::spawn_blocking(move || {
+                let _guard = blocking_span.enter();
+                let resolved = resolve_path_within_root(&root, &path)?;
+                let (sql_text, row_count, used_sheet) = xlsx_helper::export_xlsx_sql(
+                    &resolved,
+                    sheet.as_deref(),
+                    &table,
+                    mapping.as_ref(),
+                    mode.as_deref(),
+                    dialect.as_deref(),
+                    conflict_cols.as_deref(),
+                )?;
+
+                if let Some(target_out) = out_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    let out_resolved = resolve_path_within_root(&root, target_out)?;
+                    ensure_writable_workspace_path(&out_resolved)?;
+                    let is_md = out_resolved
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|ext| ext.eq_ignore_ascii_case("md"))
+                        .unwrap_or(false);
+                    let file_content = if is_md {
+                        format!("# `{table}` SQL 내보내기 ({used_sheet})\n\n```sql\n{sql_text}\n```\n")
+                    } else {
+                        sql_text
+                    };
+                    fs_client::write_text_file(&out_resolved, &file_content)?;
+                    let preview = if is_md {
+                        Some(build_preview_trigger_from_content(&out_resolved, &file_content))
+                    } else {
+                        None
+                    };
+                    Ok(ToolExecutionResult {
+                        success: true,
+                        output: json!({
+                            "saved": true,
+                            "outPath": out_resolved.to_string_lossy(),
+                            "sheet": used_sheet,
+                            "rowCount": row_count
+                        }),
+                        preview,
+                    })
+                } else {
+                    Ok(ToolExecutionResult {
+                        success: true,
+                        output: json!({
+                            "saved": false,
+                            "sheet": used_sheet,
+                            "rowCount": row_count,
+                            "sql": sql_text
+                        }),
+                        preview: None,
+                    })
+                }
+            })
+            .await
+            .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?
         }
         _ => {
             if let Some((server_key, raw_tool_key)) =

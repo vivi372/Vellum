@@ -1,7 +1,7 @@
 // 우측 라이브 프리뷰 다중 파일 탭 바 및 새로고침/강조 지우기 액션 컴포넌트
 
 import type React from "react";
-import { Eraser, FileCode, FileText, RefreshCw, Table, X } from "lucide-react";
+import { Eraser, FileCode, FileSpreadsheet, FileText, RefreshCw, Table, X } from "lucide-react";
 import type { PreviewTab } from "../types/preview";
 
 interface PreviewTabItemProps {
@@ -36,6 +36,9 @@ const PreviewTabItem: React.FC<PreviewTabItemProps> = ({
       )}
       {tab.kind === "csv" && (
         <Table className="w-3.5 h-3.5 text-[var(--v-emerald)] shrink-0" />
+      )}
+      {tab.kind === "xlsx" && (
+        <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--v-emerald)] shrink-0" />
       )}
       {tab.kind === "markdown" && (
         <FileText className="w-3.5 h-3.5 text-[var(--v-muted)] shrink-0" />

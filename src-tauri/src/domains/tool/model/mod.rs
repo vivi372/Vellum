@@ -20,15 +20,19 @@ pub struct PreviewHighlight {
     pub start_line: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_line: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<String>,
 }
 
 /// 프리뷰 이벤트 발행용 데이터 (`Unit 5` 에이전트 루프에서 `chat:preview_trigger`로 전달)
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewTriggerData {
     pub path: String,
     pub file_name: String,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workbook_data: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,12 +50,14 @@ pub struct ToolExecutionResult {
 }
 
 /// `read_preview_file` Tauri IPC 응답 DTO
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadPreviewFileResponse {
     pub path: String,
     pub file_name: String,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workbook_data: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated: Option<bool>,
 }

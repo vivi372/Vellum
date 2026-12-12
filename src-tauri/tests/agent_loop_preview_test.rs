@@ -257,6 +257,7 @@ fn test_preview_trigger_data_on_write_edit_and_open_preview() {
             query: Some("수정된".to_string()),
             start_line: Some(2),
             end_line: Some(2),
+            sheet: None,
         }),
     )
     .expect("open_preview 실패");
@@ -309,7 +310,7 @@ async fn test_unit5_boundary_cases_system_prompt_path_guard_and_mcp_rejection() 
     let state = AppState::new(db);
     assert!(state.tool_cache.lock().await.is_empty());
     let rebuilt = rebuild_sorted_tool_cache(&state).await;
-    assert_eq!(rebuilt.len(), 14);
+    assert_eq!(rebuilt.len(), 20);
 
     // 4) oneshot 거절(false) 및 중복 request_id 호출 시 정리 검증
     let (tx, rx) = oneshot::channel::<bool>();

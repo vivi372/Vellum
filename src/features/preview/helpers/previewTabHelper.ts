@@ -6,7 +6,7 @@ import type {
   PreviewTab,
 } from "../types/preview";
 
-/** 파일명 또는 경로의 확장자를 기준으로 `markdown`, `html` 또는 `csv`를 판별합니다. */
+/** 파일명 또는 경로의 확장자를 기준으로 `markdown`, `html`, `csv` 또는 `xlsx`를 판별합니다. */
 export function resolvePreviewKind(filePathOrName: string): PreviewKind {
   const lower = filePathOrName.trim().toLowerCase();
   if (lower.endsWith(".html") || lower.endsWith(".htm")) {
@@ -14,6 +14,9 @@ export function resolvePreviewKind(filePathOrName: string): PreviewKind {
   }
   if (lower.endsWith(".csv")) {
     return "csv";
+  }
+  if (lower.endsWith(".xlsx")) {
+    return "xlsx";
   }
   return "markdown";
 }
@@ -23,6 +26,7 @@ export function buildPreviewTab(params: {
   path: string;
   fileName: string;
   content: string;
+  workbookData?: Record<string, unknown>;
   truncated?: boolean;
   highlight?: PreviewHighlight;
 }): PreviewTab {
@@ -32,6 +36,7 @@ export function buildPreviewTab(params: {
     fileName: params.fileName,
     kind: resolvePreviewKind(params.fileName || params.path),
     content: params.content,
+    workbookData: params.workbookData,
     truncated: params.truncated,
     highlight: params.highlight,
     updatedAt: Date.now(),

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   FileCode,
+  FileSpreadsheet,
   FileText,
   Folder,
   FolderOpen,
@@ -156,6 +157,7 @@ const ExplorerNodeItem: React.FC<ExplorerNodeItemProps> = ({
   const justInserted = insertedPathFeedback === relativePath;
   const isHtml = node.extension === "html" || node.extension === "htm";
   const isCsv = node.extension === "csv";
+  const isXlsx = node.extension === "xlsx";
 
   const rowClass = isPreviewActive
     ? "bg-[var(--v-canvas)] text-[var(--v-ink)] font-medium border-l-2 border-l-[var(--v-accent)]"
@@ -190,7 +192,10 @@ const ExplorerNodeItem: React.FC<ExplorerNodeItemProps> = ({
         {isCsv && (
           <Table className="w-3.5 h-3.5 text-[var(--v-emerald)] shrink-0" />
         )}
-        {!isHtml && !isCsv && (
+        {isXlsx && (
+          <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--v-emerald)] shrink-0" />
+        )}
+        {!isHtml && !isCsv && !isXlsx && (
           <FileText className="w-3.5 h-3.5 text-[var(--v-muted)] shrink-0" />
         )}
         <span className="font-mono text-[11.5px] truncate">{node.name}</span>
@@ -375,7 +380,7 @@ export const WorkspaceExplorerTree: React.FC<
   if (nodes.length === 0) {
     return (
       <div className="px-3 py-3 font-vellum-sans text-[12px] leading-relaxed text-[var(--v-muted)]">
-        표시할 .md / .html / .csv 문서가 없습니다.
+        표시할 .md / .html / .csv / .xlsx 문서가 없습니다.
       </div>
     );
   }

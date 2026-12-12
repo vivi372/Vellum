@@ -159,6 +159,7 @@ async fn builtin_file_and_preview_tools_work_and_validate_boundaries() {
             query: Some("line2-edited".to_string()),
             start_line: Some(2),
             end_line: None,
+            sheet: None,
         }),
     )
     .expect("open_preview");

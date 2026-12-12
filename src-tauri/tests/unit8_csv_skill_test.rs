@@ -63,20 +63,22 @@ fn open_preview_and_read_preview_file_support_csv() {
 }
 
 #[test]
-fn builtin_tools_include_14_sorted_with_interview_and_skills() {
+fn builtin_tools_include_20_sorted_with_xlsx_interview_and_skills() {
     let tools = builtin_tool_definitions();
-    assert_eq!(tools.len(), 14);
+    assert_eq!(tools.len(), 20);
 
     let sorted = merge_and_sort_tool_schemas(&tools, &[]);
     let names: Vec<&str> = sorted
         .iter()
         .filter_map(|v| v.get("name").and_then(|n| n.as_str()))
         .collect();
-    assert_eq!(names.len(), 14);
+    assert_eq!(names.len(), 20);
     assert_eq!(names[0], "ask_user_interview");
     assert!(names.contains(&"list_skills"));
     assert!(names.contains(&"read_skill"));
     assert!(names.contains(&"save_skill"));
+    assert!(names.contains(&"xlsx_inspect"));
+    assert!(names.contains(&"xlsx_update_cells"));
 
     let mut expected = names.clone();
     expected.sort_by_key(|s| s.to_ascii_lowercase());

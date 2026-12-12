@@ -58,6 +58,7 @@ export function usePreviewTabs(sessionId: string | null): UsePreviewTabsResult {
         path: payload.path,
         fileName: payload.fileName,
         content: payload.content,
+        workbookData: payload.workbookData,
         truncated: payload.truncated,
         highlight: payload.highlight,
       });
@@ -126,6 +127,7 @@ export function usePreviewTabs(sessionId: string | null): UsePreviewTabsResult {
           path: res.path,
           fileName: res.fileName,
           content: res.content,
+          workbookData: res.workbookData,
           truncated: res.truncated,
           highlight: undefined,
         });
@@ -159,6 +161,7 @@ export function usePreviewTabs(sessionId: string | null): UsePreviewTabsResult {
           path: res.path,
           fileName: res.fileName,
           content: res.content,
+          workbookData: res.workbookData,
           truncated: res.truncated,
           highlight: undefined,
         });

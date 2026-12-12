@@ -44,13 +44,15 @@ pub struct ChatToolStatusEvent {
 }
 
 /// `chat:preview_trigger` Tauri 이벤트 페이로드
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatPreviewTriggerEvent {
     pub session_id: String,
     pub path: String,
     pub file_name: String,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workbook_data: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

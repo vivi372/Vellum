@@ -331,7 +331,13 @@ function App() {
       if (payload.status !== "completed") {
         return;
       }
-      if (payload.toolName === "write_file" || payload.toolName === "edit_file") {
+      if (
+        payload.toolName === "write_file" ||
+        payload.toolName === "edit_file" ||
+        payload.toolName === "xlsx_update_cells" ||
+        payload.toolName === "xlsx_format" ||
+        payload.toolName === "xlsx_export_sql"
+      ) {
         runSafely(refreshTree());
       } else if (payload.toolName === "save_skill") {
         runSafely(refreshSkills());

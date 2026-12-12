@@ -51,6 +51,12 @@ pub enum AppError {
     #[error("도구 실행 중 오류가 발생했습니다: {0}")]
     ToolExecutionFailed(String),
 
+    #[error(".xlsx 파일을 파싱할 수 없습니다: {0}")]
+    ToolXlsxParseFailed(String),
+
+    #[error(".xlsx 도구 인자가 올바르지 않습니다: {0}")]
+    ToolXlsxInvalidArg(String),
+
     #[error("설정 값이 올바르지 않습니다: {0}")]
     SettingsInvalidConfig(String),
 
@@ -93,6 +99,8 @@ impl AppError {
             AppError::ToolPathOutOfScope(_) => "TOOL_TOAST_PATH_OUT_OF_SCOPE",
             AppError::ToolNotFound(_) => "TOOL_TOAST_FILE_NOT_FOUND",
             AppError::ToolExecutionFailed(_) => "TOOL_TOAST_EXECUTION_FAILED",
+            AppError::ToolXlsxParseFailed(_) => "TOOL_TOAST_XLSX_PARSE_FAILED",
+            AppError::ToolXlsxInvalidArg(_) => "TOOL_TOAST_XLSX_INVALID_ARG",
             AppError::SettingsInvalidConfig(_) => "SETTINGS_MODAL_INVALID_CONFIG",
             AppError::DbInitFailed(_) => "DB_MODAL_INIT_FAILED",
             AppError::DbQueryFailed(_) => "DB_MODAL_QUERY_FAILED",
