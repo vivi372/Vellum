@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { notifyInvokeError } from "../../../shared/api/tauriClient";
 import { TAURI_EVENTS } from "../../../shared/constants/events";
 import { useTauriEvent } from "../../../shared/hooks/useTauriEvent";
-import { abortChat, sendChatMessage } from "../api/chatApi";
+import { abortChat, retryChat as retryChatApi, sendChatMessage } from "../api/chatApi";
 import type {
   ChatChunkEvent,
   ChatDoneEvent,
@@ -22,7 +22,9 @@ export interface UseChatStreamResult {
   toolStatuses: ChatToolStatusPayload[];
   cachedContentTokenCount: number | null;
   totalCachedTokens: number;
+  canRetry: boolean;
   sendMessage: (message: string, overrideSessionId?: string) => Promise<void>;
+  retryChat: () => Promise<void>;
   abortStream: () => Promise<void>;
 }
 
@@ -39,6 +41,7 @@ export function useChatStream({
   const [toolStatuses, setToolStatuses] = useState<ChatToolStatusPayload[]>([]);
   const [cachedContentTokenCount, setCachedContentTokenCount] = useState<number | null>(null);
   const [totalCachedTokens, setTotalCachedTokens] = useState<number>(0);
+  const [retryableSessions, setRetryableSessions] = useState<Record<string, boolean>>({});
 
   const streamingTextRef = useRef<string>("");
   const prevSessionIdRef = useRef<string | null>(sessionId);
@@ -107,6 +110,13 @@ export function useChatStream({
 
   const handleDone = useCallback(
     (payload: ChatDoneEvent) => {
+      if (typeof payload.retryAvailable === "boolean") {
+        const flag = payload.retryAvailable;
+        setRetryableSessions((prev) => ({
+          ...prev,
+          [payload.sessionId]: flag,
+        }));
+      }
       if (!sessionId || payload.sessionId !== sessionId) {
         return;
       }
@@ -155,7 +165,7 @@ export function useChatStream({
   useTauriEvent<ChatDoneEvent>(
     TAURI_EVENTS.CHAT_DONE,
     handleDone,
-    Boolean(sessionId)
+    true
   );
   useTauriEvent<ChatErrorEvent>(
     TAURI_EVENTS.CHAT_ERROR,
@@ -174,6 +184,10 @@ export function useChatStream({
       setStreamingText("");
       setToolStatuses([]);
       setIsStreaming(true);
+      setRetryableSessions((prev) => ({
+        ...prev,
+        [targetSessionId]: false,
+      }));
       try {
         await sendChatMessage({ sessionId: targetSessionId, message });
       } catch (err) {
@@ -185,6 +199,29 @@ export function useChatStream({
     [sessionId]
   );
 
+  const retryChat = useCallback(async (): Promise<void> => {
+    if (!sessionId) {
+      return;
+    }
+    const targetSessionId = sessionId;
+    activeSendSessionRef.current = targetSessionId;
+    streamingTextRef.current = "";
+    setStreamingText("");
+    setToolStatuses([]);
+    setIsStreaming(true);
+    setRetryableSessions((prev) => ({
+      ...prev,
+      [targetSessionId]: false,
+    }));
+    try {
+      await retryChatApi({ sessionId: targetSessionId });
+    } catch (err) {
+      activeSendSessionRef.current = null;
+      setIsStreaming(false);
+      throw err;
+    }
+  }, [sessionId]);
+
   const abortStream = useCallback(async (): Promise<void> => {
     if (!sessionId) {
       return;
@@ -193,13 +230,17 @@ export function useChatStream({
     setIsStreaming(false);
   }, [sessionId]);
 
+  const canRetry = Boolean(sessionId && retryableSessions[sessionId]);
+
   return {
     streamingText,
     isStreaming,
     toolStatuses,
     cachedContentTokenCount,
     totalCachedTokens,
+    canRetry,
     sendMessage,
+    retryChat,
     abortStream,
   };
 }

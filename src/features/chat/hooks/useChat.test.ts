@@ -230,4 +230,55 @@ describe("useChatStream, useMessagePagination & chatHelper", () => {
     });
     expect(result.current.totalCachedTokens).toBe(768);
   });
+
+  it("chat:done retryAvailable 상태를 세션별로 분리 관리하고 retryChat/sendMessage 시 초기화한다", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(
+      ({ sid }: { sid: string | null }) => useChatStream({ sessionId: sid }),
+      { initialProps: { sid: "s-1" as string | null } }
+    );
+
+    act(() => {
+      listeners.get("chat:done")?.({
+        payload: {
+          sessionId: "s-1",
+          cachedContentTokenCount: null,
+          retryAvailable: true,
+        },
+      });
+    });
+    expect(result.current.canRetry).toBe(true);
+
+    // 다른 세션으로 전환 시 s-2는 재시도 불가
+    rerender({ sid: "s-2" });
+    expect(result.current.canRetry).toBe(false);
+
+    // s-1으로 복귀 시 재시도 가능 상태 유지
+    rerender({ sid: "s-1" });
+    expect(result.current.canRetry).toBe(true);
+
+    // retryChat 호출 시 retry_chat IPC를 호출하고 canRetry를 false로 초기화
+    await act(async () => {
+      await result.current.retryChat();
+    });
+    expect(mockInvoke).toHaveBeenCalledWith(
+      "retry_chat",
+      expect.objectContaining({ request: { sessionId: "s-1" } })
+    );
+    expect(result.current.canRetry).toBe(false);
+    expect(result.current.isStreaming).toBe(true);
+
+    // 다시 retryAvailable이 true가 된 후 새 메시지 전송 시에도 canRetry 초기화
+    act(() => {
+      listeners.get("chat:done")?.({
+        payload: { sessionId: "s-1", retryAvailable: true },
+      });
+    });
+    expect(result.current.canRetry).toBe(true);
+
+    await act(async () => {
+      await result.current.sendMessage("새 질문");
+    });
+    expect(result.current.canRetry).toBe(false);
+  });
 });

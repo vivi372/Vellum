@@ -4,6 +4,7 @@ import type {
   GetMessagesRequest,
   GetMessagesResponse,
   ResolveMcpApprovalRequest,
+  RetryChatRequest,
   SendChatMessageRequest,
 } from "../types/chat";
 
@@ -21,6 +22,15 @@ export async function sendChatMessage(
 export async function abortChat(payload: AbortChatRequest): Promise<void> {
   return invokeCommand<void>("abort_chat", {
     sessionId: payload.sessionId,
+  });
+}
+
+/** 보관된 백엔드 스냅샷을 기반으로 중단/오류 지점부터 응답을 재개합니다. */
+export async function retryChat(payload: RetryChatRequest): Promise<void> {
+  return invokeCommand<void>("retry_chat", {
+    request: {
+      sessionId: payload.sessionId,
+    },
   });
 }
 

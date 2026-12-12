@@ -39,9 +39,11 @@ interface ChatAreaProps {
   pendingInterviews?: InterviewCardItem[];
   resolvingInterviewIds?: Record<string, boolean>;
   activeSkills?: SkillMentionOption[];
+  canRetry?: boolean;
   chatInputRef: React.RefObject<ChatInputHandle | null>;
   onLoadOlder: (container: HTMLElement | null) => void;
   onSendMessage: (message: string) => Promise<void> | void;
+  onRetryChat?: () => void;
   onAbortStream: () => void;
   onApproveMcp: (requestId: string) => void;
   onRejectMcp: (requestId: string) => void;
@@ -76,9 +78,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   pendingInterviews = [],
   resolvingInterviewIds = {},
   activeSkills = [],
+  canRetry = false,
   chatInputRef,
   onLoadOlder,
   onSendMessage,
+  onRetryChat,
   onAbortStream,
   onApproveMcp,
   onRejectMcp,
@@ -113,8 +117,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         resolvingSkillIds={resolvingSkillIds}
         pendingInterviews={pendingInterviews}
         resolvingInterviewIds={resolvingInterviewIds}
+        canRetry={canRetry}
         onLoadOlder={onLoadOlder}
         onSelectStarterPrompt={handleSelectStarterPrompt}
+        onRetryChat={onRetryChat}
         onApproveMcp={onApproveMcp}
         onRejectMcp={onRejectMcp}
         onApproveSkill={onApproveSkill}

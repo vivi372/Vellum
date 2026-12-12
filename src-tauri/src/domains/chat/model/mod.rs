@@ -63,6 +63,8 @@ pub struct ChatPreviewTriggerEvent {
 pub struct ChatDoneEvent {
     pub session_id: String,
     pub cached_content_token_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_available: Option<bool>,
 }
 
 /// `chat:error` Tauri 이벤트 페이로드 (비동기 스트리밍/저장 오류 전파)
@@ -129,4 +131,25 @@ pub struct ResolveInterviewRequest {
     pub submitted: bool,
     #[serde(default)]
     pub answers: Vec<InterviewAnswer>,
+}
+
+/// `retry_chat` Tauri IPC 요청 페이로드
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RetryChatRequest {
+    pub session_id: String,
+}
+
+/// 세션별 에이전트 루프 재시도 체크포인트 스냅샷
+#[derive(Debug, Clone)]
+pub struct RetrySnapshot {
+    pub session_id: String,
+    pub contents: Vec<Value>,
+    pub remaining_steps: u32,
+    pub model: String,
+    pub user_msg_id: String,
+    pub user_msg_content: String,
+    pub captured_secrets: Vec<String>,
+    pub secret_placeholders: Vec<(String, String)>,
+    pub last_error_message_id: Option<String>,
 }

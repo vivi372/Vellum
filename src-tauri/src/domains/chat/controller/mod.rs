@@ -3,7 +3,9 @@ use std::time::Instant;
 use tauri::{AppHandle, State};
 use tracing::Instrument;
 
-use crate::domains::chat::model::{GetMessagesResponse, ResolveInterviewRequest};
+use crate::domains::chat::model::{
+    GetMessagesResponse, ResolveInterviewRequest, RetryChatRequest,
+};
 use crate::domains::chat::service;
 use crate::shared::error::AppError;
 use crate::shared::state::AppState;
@@ -238,6 +240,57 @@ pub async fn resolve_interview(
                 error_code = %err.code(),
                 elapsed_ms = elapsed_ms,
                 "resolve_interview 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 보관된 인메모리 스냅샷을 기반으로 중단/오류 지점부터 채팅 에이전트 루프를 재개하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn retry_chat(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: RetryChatRequest,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_retry_chat",
+        trace_id = %tid,
+        session_id = %request.session_id
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            session_id = %request.session_id,
+            "retry_chat 진입"
+        );
+
+        let result = service::retry_chat(app, &state, request.session_id, tid.clone()).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(()) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                result = "()",
+                elapsed_ms = elapsed_ms,
+                "retry_chat 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "retry_chat 실패: {err}"
             ),
         }
         result

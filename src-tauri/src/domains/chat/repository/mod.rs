@@ -101,6 +101,53 @@ pub fn insert_message(conn: &Connection, msg: &ChatMessage) -> Result<(), AppErr
     }
 }
 
+/// 지정된 메시지 ID와 세션 ID에 해당하는 메시지 레코드를 삭제합니다.
+pub fn delete_message_by_id(
+    conn: &Connection,
+    session_id: &str,
+    message_id: &str,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "DELETE FROM messages WHERE id AND session_id",
+        session_id = %session_id,
+        message_id = %message_id,
+        "SQLite 메시지 삭제 시작"
+    );
+
+    let result = conn.execute(
+        "DELETE FROM messages WHERE id = ?1 AND session_id = ?2",
+        params![message_id, session_id],
+    );
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(affected) => {
+            tracing::info!(
+                target: "vellum::repository",
+                query = "DELETE FROM messages WHERE id AND session_id",
+                session_id = %session_id,
+                message_id = %message_id,
+                affected = affected,
+                elapsed_ms = elapsed_ms,
+                "SQLite 메시지 삭제 완료"
+            );
+            Ok(())
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::repository",
+                query = "DELETE FROM messages WHERE id AND session_id",
+                session_id = %session_id,
+                message_id = %message_id,
+                elapsed_ms = elapsed_ms,
+                "SQLite 메시지 삭제 실패: {err}"
+            );
+            Err(AppError::from(err))
+        }
+    }
+}
+
 /// 세션의 `updated_at` 타임스탬프를 갱신합니다.
 pub fn touch_session_updated_at(
     conn: &Connection,

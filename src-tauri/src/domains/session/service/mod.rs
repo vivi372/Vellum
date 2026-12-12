@@ -276,6 +276,10 @@ pub async fn delete_session_with_state(state: &AppState, session_id: &str) -> Re
         active.remove(trimmed);
         drop(active);
 
+        let mut retry_map = state.retry_snapshots.lock().await;
+        retry_map.remove(trimmed);
+        drop(retry_map);
+
         let mut last_id = state.last_active_session_id.lock().await;
         if last_id.as_deref() == Some(trimmed) {
             *last_id = None;

@@ -15,7 +15,7 @@ use crate::domains::chat::helper::{
 use crate::domains::chat::model::{
     ChatChunkEvent, ChatDoneEvent, ChatErrorEvent, ChatInterviewRequestPayload, ChatMessage,
     ChatPreviewTriggerEvent, ChatToolStatusEvent, GetMessagesResponse, InterviewQuestion,
-    ResolveInterviewRequest, ToolMetaEntry,
+    ResolveInterviewRequest, RetrySnapshot, ToolMetaEntry,
 };
 use crate::domains::chat::repository;
 use crate::domains::mcp::service::{self as mcp_service, McpApprovalOutcome};
@@ -241,11 +241,41 @@ pub fn save_turn_completion(
     model_text: &str,
     secret_values: &[String],
 ) -> Result<(), AppError> {
+    save_turn_completion_replacing_error(
+        db,
+        session_id,
+        user_msg_id,
+        user_msg_content,
+        tool_logs,
+        model_text,
+        secret_values,
+        None,
+    )?;
+    Ok(())
+}
+
+/// 턴 종료 시 기존 오류 안내 메시지 삭제(선택)와 함께 도구 로그·모델 응답을 단일 트랜잭션으로 저장하고 삽입된 모델 메시지 ID를 반환합니다.
+#[tracing::instrument(skip(db, user_msg_content, tool_logs, model_text, secret_values), fields(session_id = %session_id, user_msg_id = %user_msg_id, replace_message_id = ?replace_message_id, tool_count = tool_logs.len(), model_len = model_text.len()))]
+#[allow(clippy::too_many_arguments)]
+pub fn save_turn_completion_replacing_error(
+    db: &DbPool,
+    session_id: &str,
+    user_msg_id: &str,
+    user_msg_content: &str,
+    tool_logs: &[ToolMetaEntry],
+    model_text: &str,
+    secret_values: &[String],
+    replace_message_id: Option<&str>,
+) -> Result<Option<String>, AppError> {
     let started = Instant::now();
-    let result = (|| -> Result<(), AppError> {
+    let result = (|| -> Result<Option<String>, AppError> {
         let mut conn = db.lock_conn()?;
         let tx = conn.transaction()?;
         let mut now = now_millis();
+
+        if let Some(old_id) = replace_message_id {
+            repository::delete_message_by_id(&tx, session_id, old_id)?;
+        }
 
         if !secret_values.is_empty() {
             let remasked_user = mask_secrets_with_values(user_msg_content, secret_values);
@@ -268,10 +298,12 @@ pub fn save_turn_completion(
             now += 1;
         }
 
+        let mut inserted_model_id = None;
         if !model_text.trim().is_empty() {
             let masked_model = mask_secrets_with_values(model_text, secret_values);
+            let model_msg_id = new_id();
             let model_msg = ChatMessage {
-                id: new_id(),
+                id: model_msg_id.clone(),
                 session_id: session_id.to_string(),
                 role: "model".to_string(),
                 content: masked_model,
@@ -279,24 +311,32 @@ pub fn save_turn_completion(
                 created_at: now,
             };
             repository::insert_message(&tx, &model_msg)?;
+            inserted_model_id = Some(model_msg_id);
         }
 
         repository::touch_session_updated_at(&tx, session_id, now)?;
         tx.commit()?;
-        Ok(())
+        Ok(inserted_model_id)
     })();
 
     let elapsed_ms = started.elapsed().as_millis() as u64;
     match &result {
-        Ok(()) => tracing::info!(
+        Ok(inserted_id) => tracing::info!(
             target: "vellum::service",
             session_id = %session_id,
+            replace_message_id = ?replace_message_id,
+            tool_count = tool_logs.len(),
+            model_len = model_text.len(),
+            inserted_model_id = ?inserted_id,
             elapsed_ms = elapsed_ms,
             "턴 종료 트랜잭션 저장 완료"
         ),
         Err(err) => tracing::error!(
             target: "vellum::service",
             session_id = %session_id,
+            replace_message_id = ?replace_message_id,
+            tool_count = tool_logs.len(),
+            model_len = model_text.len(),
             error_code = %err.code(),
             elapsed_ms = elapsed_ms,
             "턴 종료 트랜잭션 저장 실패: {err}"
@@ -413,7 +453,7 @@ pub async fn send_chat_message(
     let limit_n = resolved_settings.context_limit_n as usize;
     let trim_block_m = resolved_settings.context_trim_block_m as usize;
     let blocking_save_span = tracing::Span::current();
-    let (user_msg_id, mut user_msg_content, history) = tokio::task::spawn_blocking(move || {
+    let (user_msg_id, user_msg_content, history) = tokio::task::spawn_blocking(move || {
         let _guard = blocking_save_span.enter();
         save_user_message_and_load_context_with_limits(
             &db_for_save,
@@ -425,6 +465,11 @@ pub async fn send_chat_message(
     })
     .await
     .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))??;
+
+    {
+        let mut snapshots = state.retry_snapshots.lock().await;
+        snapshots.remove(&trimmed_id);
+    }
 
     let run_id = new_id();
     let cancel_token = CancellationToken::new();
@@ -441,55 +486,274 @@ pub async fn send_chat_message(
         }
     }
 
-    let db = state.db.clone();
-    let state_for_task = state.clone();
-    let tokens_map = state.cancellation_tokens.clone();
     let model = store::resolve_gemini_model_id(&resolved_settings.model);
     let system_prompt = resolved_settings.system_prompt.clone();
     let max_loop_count = resolved_settings.max_tool_loop_count;
     let sid_for_task = trimmed_id.clone();
+
+    let mut contents = history_to_gemini_contents(&history);
+    let prompt_base = if secret_placeholders.is_empty() {
+        user_msg_content.clone()
+    } else {
+        llm_user_message.clone()
+    };
+    let effective_user_prompt =
+        skill_service::build_user_message_with_skills(&app, &prompt_base)
+            .unwrap_or_else(|_| prompt_base.clone());
+    if effective_user_prompt != user_msg_content
+        && let Some(last_user) = contents
+            .iter_mut()
+            .rev()
+            .find(|item| item.get("role").and_then(|r| r.as_str()) == Some("user"))
+    {
+        *last_user = json!({
+            "role": "user",
+            "parts": [{ "text": effective_user_prompt }]
+        });
+    }
+
     let span = tracing::info_span!(
         "chat_stream_task",
         trace_id = %trace_id,
         session_id = %sid_for_task,
         run_id = %run_id,
-        model = %model
+        model = %model,
+        is_retry = false
     );
+
+    spawn_agent_loop_task(
+        AgentLoopLaunchParams {
+            app,
+            state: state.clone(),
+            sid_for_task,
+            run_id,
+            cancel_token,
+            api_key,
+            model,
+            system_prompt,
+            max_steps: max_loop_count,
+            contents,
+            user_msg_id,
+            user_msg_content,
+            captured_secrets: Vec::new(),
+            secret_placeholders,
+            replace_error_message_id: None,
+            is_retry: false,
+        },
+        span,
+    );
+
+    tracing::info!(
+        target: "vellum::service",
+        trace_id = %trace_id,
+        session_id = %trimmed_id,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "send_chat_message 비동기 스트림 시작 완료"
+    );
+    Ok(())
+}
+
+/// 보관된 인메모리 스냅샷을 기반으로 중단/오류 지점부터 에이전트 루프를 재개합니다.
+#[tracing::instrument(skip(app, state), fields(trace_id = %trace_id, session_id = %session_id))]
+pub async fn retry_chat(
+    app: AppHandle,
+    state: &AppState,
+    session_id: String,
+    trace_id: String,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let trimmed_id = session_id.trim().to_string();
+    tracing::info!(
+        target: "vellum::service",
+        trace_id = %trace_id,
+        session_id = %trimmed_id,
+        "retry_chat 서비스 시작"
+    );
+
+    let result: Result<(String, u32), AppError> = async {
+        if trimmed_id.is_empty() {
+            return Err(AppError::ChatInvalidInput(
+                "세션 ID가 비어 있어 재시도할 수 없습니다.".to_string(),
+            ));
+        }
+
+        let snapshot = {
+            let snapshots = state.retry_snapshots.lock().await;
+            snapshots.get(&trimmed_id).cloned()
+        }
+        .ok_or_else(|| {
+            AppError::ChatRetryUnavailable(
+                "재시도 가능한 이전 요청 스냅샷이 없거나 만료되었습니다.".to_string(),
+            )
+        })?;
+
+        let raw_settings = settings_repository::load_raw_settings(&app, &trace_id)?;
+        let resolved_settings = settings_helper::resolve_settings_from_raw(raw_settings);
+        let api_key = match resolved_settings.gemini_api_key {
+            Some(key) if !key.trim().is_empty() => key,
+            _ => {
+                return Err(AppError::ChatApiKeyMissing(
+                    "설정에서 Gemini API 키를 먼저 등록해 주세요.".to_string(),
+                ));
+            }
+        };
+
+        let run_id = new_id();
+        let cancel_token = CancellationToken::new();
+        {
+            let mut tokens = state.cancellation_tokens.lock().await;
+            if let Some(prev) = tokens.insert(
+                trimmed_id.clone(),
+                ActiveChatStream {
+                    run_id: run_id.clone(),
+                    token: cancel_token.clone(),
+                },
+            ) {
+                prev.token.cancel();
+            }
+        }
+
+        let model_name = snapshot.model.clone();
+        let remaining_steps = snapshot.remaining_steps;
+        let span = tracing::info_span!(
+            "chat_stream_task",
+            trace_id = %trace_id,
+            session_id = %trimmed_id,
+            run_id = %run_id,
+            model = %model_name,
+            is_retry = true
+        );
+
+        spawn_agent_loop_task(
+            AgentLoopLaunchParams {
+                app,
+                state: state.clone(),
+                sid_for_task: trimmed_id.clone(),
+                run_id,
+                cancel_token,
+                api_key,
+                model: snapshot.model,
+                system_prompt: resolved_settings.system_prompt,
+                max_steps: snapshot.remaining_steps,
+                contents: snapshot.contents,
+                user_msg_id: snapshot.user_msg_id,
+                user_msg_content: snapshot.user_msg_content,
+                captured_secrets: snapshot.captured_secrets,
+                secret_placeholders: snapshot.secret_placeholders,
+                replace_error_message_id: snapshot.last_error_message_id,
+                is_retry: true,
+            },
+            span,
+        );
+
+        Ok((model_name, remaining_steps))
+    }
+    .await;
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok((model_name, remaining_steps)) => {
+            tracing::info!(
+                target: "vellum::service",
+                trace_id = %trace_id,
+                session_id = %trimmed_id,
+                model = %model_name,
+                remaining_steps = remaining_steps,
+                result = "()",
+                elapsed_ms = elapsed_ms,
+                "retry_chat 비동기 스트림 재개 완료"
+            );
+            Ok(())
+        }
+        Err(err) => {
+            tracing::error!(
+                target: "vellum::service",
+                trace_id = %trace_id,
+                session_id = %trimmed_id,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "retry_chat 서비스 실패: {err}"
+            );
+            Err(err)
+        }
+    }
+}
+
+/// 에이전트 루프 백그라운드 태스크 실행에 필요한 컨텍스트 파라미터
+struct AgentLoopLaunchParams {
+    app: AppHandle,
+    state: AppState,
+    sid_for_task: String,
+    run_id: String,
+    cancel_token: CancellationToken,
+    api_key: String,
+    model: String,
+    system_prompt: String,
+    max_steps: u32,
+    contents: Vec<Value>,
+    user_msg_id: String,
+    user_msg_content: String,
+    captured_secrets: Vec<String>,
+    secret_placeholders: Vec<(String, String)>,
+    replace_error_message_id: Option<String>,
+    is_retry: bool,
+}
+
+/// Gemini 스트리밍 + 도구 실행 에이전트 루프를 비동기 태스크로 실행합니다.
+fn spawn_agent_loop_task(params: AgentLoopLaunchParams, span: tracing::Span) {
+    let AgentLoopLaunchParams {
+        app,
+        state: state_for_task,
+        sid_for_task,
+        run_id,
+        cancel_token,
+        api_key,
+        model,
+        system_prompt,
+        max_steps,
+        mut contents,
+        user_msg_id,
+        mut user_msg_content,
+        mut captured_secrets,
+        secret_placeholders,
+        replace_error_message_id,
+        is_retry,
+    } = params;
+    let db = state_for_task.db.clone();
+    let tokens_map = state_for_task.cancellation_tokens.clone();
 
     tokio::spawn(
         async move {
             let task_started = Instant::now();
-            let mut contents = history_to_gemini_contents(&history);
-            let prompt_base = if secret_placeholders.is_empty() {
-                user_msg_content.clone()
-            } else {
-                llm_user_message.clone()
-            };
-            let effective_user_prompt =
-                skill_service::build_user_message_with_skills(&app, &prompt_base)
-                    .unwrap_or_else(|_| prompt_base.clone());
-            if effective_user_prompt != user_msg_content
-                && let Some(last_user) = contents
-                    .iter_mut()
-                    .rev()
-                    .find(|item| item.get("role").and_then(|r| r.as_str()) == Some("user"))
-            {
-                *last_user = json!({
-                    "role": "user",
-                    "parts": [{ "text": effective_user_prompt }]
-                });
-            }
             let mut tools_schema = state_for_task.tool_cache.lock().await.clone();
             if tools_schema.is_empty() {
                 tools_schema = tool_service::rebuild_sorted_tool_cache(&state_for_task).await;
             }
             let mut tool_logs: Vec<ToolMetaEntry> = Vec::new();
-            let mut captured_secrets: Vec<String> = Vec::new();
             let mut final_text = String::new();
             let mut last_cached_tokens: Option<i64> = None;
             let mut loop_error: Option<AppError> = None;
 
-            for step in 0..=max_loop_count {
+            for step in 0..=max_steps {
+                let remaining_steps = max_steps.saturating_sub(step);
+                {
+                    let mut snapshots = state_for_task.retry_snapshots.lock().await;
+                    snapshots.insert(
+                        sid_for_task.clone(),
+                        RetrySnapshot {
+                            session_id: sid_for_task.clone(),
+                            contents: contents.clone(),
+                            remaining_steps,
+                            model: model.clone(),
+                            user_msg_id: user_msg_id.clone(),
+                            user_msg_content: user_msg_content.clone(),
+                            captured_secrets: captured_secrets.clone(),
+                            secret_placeholders: secret_placeholders.clone(),
+                            last_error_message_id: replace_error_message_id.clone(),
+                        },
+                    );
+                }
+
                 let step_started = Instant::now();
                 let payload = build_gemini_payload_with_contents(
                     DEFAULT_THINKING_LEVEL,
@@ -548,11 +812,11 @@ pub async fn send_chat_message(
                     break;
                 }
 
-                if step == max_loop_count {
+                if step == max_steps {
                     tracing::warn!(
                         target: "vellum::service",
                         session_id = %sid_for_task,
-                        max_loop_count = max_loop_count,
+                        max_steps = max_steps,
                         "도구 호출 연속 상한에 도달하여 에이전트 루프를 종료합니다"
                     );
                     break;
@@ -1151,10 +1415,11 @@ pub async fn send_chat_message(
                     );
                     let db_clone = db.clone();
                     let sid_clone = sid_for_task.clone();
+                    let replace_id_clone = replace_error_message_id.clone();
                     let blocking_err_span = tracing::Span::current();
-                    let _ = tokio::task::spawn_blocking(move || {
+                    let err_save_res = tokio::task::spawn_blocking(move || {
                         let _guard = blocking_err_span.enter();
-                        save_turn_completion(
+                        save_turn_completion_replacing_error(
                             &db_clone,
                             &sid_clone,
                             &user_msg_id,
@@ -1162,9 +1427,17 @@ pub async fn send_chat_message(
                             &tool_logs,
                             &error_reply,
                             &captured_secrets,
+                            replace_id_clone.as_deref(),
                         )
                     })
                     .await;
+
+                    if let Ok(Ok(Some(new_err_msg_id))) = err_save_res {
+                        let mut snapshots = state_for_task.retry_snapshots.lock().await;
+                        if let Some(snap) = snapshots.get_mut(&sid_for_task) {
+                            snap.last_error_message_id = Some(new_err_msg_id);
+                        }
+                    }
                 }
                 let _ = app.emit(
                     "chat:error",
@@ -1179,6 +1452,7 @@ pub async fn send_chat_message(
                     ChatDoneEvent {
                         session_id: sid_for_task.clone(),
                         cached_content_token_count: None,
+                        retry_available: Some(true),
                     },
                 );
                 tracing::warn!(
@@ -1191,17 +1465,26 @@ pub async fn send_chat_message(
                 return;
             }
 
+            {
+                let mut snapshots = state_for_task.retry_snapshots.lock().await;
+                snapshots.remove(&sid_for_task);
+            }
+
             let user_msg_content_for_title = user_msg_content.clone();
             let final_text_for_title = final_text.clone();
 
-            if !tool_logs.is_empty() || !final_text.trim().is_empty() || !captured_secrets.is_empty()
+            if !tool_logs.is_empty()
+                || !final_text.trim().is_empty()
+                || !captured_secrets.is_empty()
+                || replace_error_message_id.is_some()
             {
                 let db_clone = db.clone();
                 let sid_clone = sid_for_task.clone();
+                let replace_id_clone = replace_error_message_id.clone();
                 let blocking_model_span = tracing::Span::current();
                 let save_res = tokio::task::spawn_blocking(move || {
                     let _guard = blocking_model_span.enter();
-                    save_turn_completion(
+                    save_turn_completion_replacing_error(
                         &db_clone,
                         &sid_clone,
                         &user_msg_id,
@@ -1209,12 +1492,13 @@ pub async fn send_chat_message(
                         &tool_logs,
                         &final_text,
                         &captured_secrets,
+                        replace_id_clone.as_deref(),
                     )
                 })
                 .await;
 
                 let save_err = match save_res {
-                    Ok(Ok(())) => None,
+                    Ok(Ok(_)) => None,
                     Ok(Err(err)) => Some(err),
                     Err(join_err) => Some(AppError::InternalFailed(format!(
                         "턴 완료 저장 스레드 오류: {join_err}"
@@ -1236,6 +1520,7 @@ pub async fn send_chat_message(
                         ChatDoneEvent {
                             session_id: sid_for_task.clone(),
                             cached_content_token_count: None,
+                            retry_available: Some(false),
                         },
                     );
                     tracing::error!(
@@ -1254,11 +1539,12 @@ pub async fn send_chat_message(
                 ChatDoneEvent {
                     session_id: sid_for_task.clone(),
                     cached_content_token_count: last_cached_tokens,
+                    retry_available: Some(false),
                 },
             );
 
             // 첫 질문 기반 임시 제목 상태인 경우 백그라운드에서 Hydrogen 모델로 15자 이내 핵심 제목 요약
-            if !final_text_for_title.trim().is_empty() {
+            if !is_retry && !final_text_for_title.trim().is_empty() {
                 let expected_auto_title =
                     crate::domains::session::helper::derive_auto_session_title(&user_msg_content_for_title);
                 if expected_auto_title != "새 대화" {
@@ -1365,15 +1651,6 @@ pub async fn send_chat_message(
         }
         .instrument(span),
     );
-
-    tracing::info!(
-        target: "vellum::service",
-        trace_id = %trace_id,
-        session_id = %trimmed_id,
-        elapsed_ms = started.elapsed().as_millis() as u64,
-        "send_chat_message 비동기 스트림 시작 완료"
-    );
-    Ok(())
 }
 
 /// 활성화된 세션의 `CancellationToken`을 트리거해 스트리밍을 즉시 중단합니다.

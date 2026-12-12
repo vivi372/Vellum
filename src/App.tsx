@@ -251,7 +251,9 @@ function App() {
     toolStatuses,
     cachedContentTokenCount,
     totalCachedTokens,
+    canRetry,
     sendMessage,
+    retryChat,
     abortStream,
   } = useChatStream({
     sessionId: activeSessionId,
@@ -524,9 +526,11 @@ function App() {
             pendingInterviews={pendingInterviews}
             resolvingInterviewIds={resolvingInterviewIds}
             activeSkills={activeSkillOptions}
+            canRetry={canRetry}
             chatInputRef={chatInputRef}
             onLoadOlder={(el) => runSafely(loadOlderMessages(el))}
             onSendMessage={handleSendMessage}
+            onRetryChat={() => runSafely(retryChat())}
             onAbortStream={() => runSafely(abortStream())}
             onApproveMcp={(id) => runSafely(approveMcp(id))}
             onRejectMcp={(id) => runSafely(rejectMcp(id))}

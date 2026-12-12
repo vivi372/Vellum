@@ -30,6 +30,9 @@ pub enum AppError {
     #[error("필수 인터뷰 질문 응답이 누락되었거나 올바르지 않습니다: {0}")]
     ChatInterviewInvalid(String),
 
+    #[error("재시도 가능한 채팅 스냅샷이 없거나 만료되었습니다: {0}")]
+    ChatRetryUnavailable(String),
+
     #[error("외부 MCP 서버 실행에 실패했습니다: {0}")]
     McpSpawnFailed(String),
 
@@ -83,6 +86,7 @@ impl AppError {
             AppError::ChatInvalidInput(_) => "CHAT_TOAST_INVALID_INPUT",
             AppError::ChatInterviewNotFound(_) => "CHAT_TOAST_INTERVIEW_NOT_FOUND",
             AppError::ChatInterviewInvalid(_) => "CHAT_TOAST_INTERVIEW_INVALID",
+            AppError::ChatRetryUnavailable(_) => "CHAT_TOAST_RETRY_UNAVAILABLE",
             AppError::McpSpawnFailed(_) => "MCP_MODAL_SPAWN_FAILED",
             AppError::McpProtocolFailed(_) => "MCP_TOAST_PROTOCOL_FAILED",
             AppError::McpServerNotFound(_) => "MCP_TOAST_SERVER_NOT_FOUND",

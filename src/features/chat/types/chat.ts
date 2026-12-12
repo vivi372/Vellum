@@ -22,6 +22,11 @@ export interface AbortChatRequest {
   sessionId: string;
 }
 
+/** `retry_chat` 커맨드 요청 페이로드 */
+export interface RetryChatRequest {
+  sessionId: string;
+}
+
 /** `get_messages` 커맨드 요청 페이로드 */
 export interface GetMessagesRequest {
   sessionId: string;
@@ -46,6 +51,7 @@ export interface ChatChunkEvent {
 export interface ChatDoneEvent {
   sessionId: string;
   cachedContentTokenCount?: number | null;
+  retryAvailable?: boolean;
 }
 
 /** `chat:error` 이벤트 페이로드 */

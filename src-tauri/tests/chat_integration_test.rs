@@ -292,10 +292,17 @@ fn chat_events_and_errors_serialize_as_camel_case() {
     let done = ChatDoneEvent {
         session_id: "s-1".to_string(),
         cached_content_token_count: Some(1024),
+        retry_available: Some(true),
     };
     let done_json = serde_json::to_value(&done).expect("ChatDoneEvent 직렬화");
     assert_eq!(done_json["sessionId"], "s-1");
     assert_eq!(done_json["cachedContentTokenCount"], 1024);
+    assert_eq!(done_json["retryAvailable"], true);
+
+    assert_eq!(
+        AppError::ChatRetryUnavailable("expired".to_string()).code(),
+        "CHAT_TOAST_RETRY_UNAVAILABLE"
+    );
 
     let err_evt = ChatErrorEvent {
         session_id: "s-1".to_string(),
@@ -543,4 +550,82 @@ async fn resolve_interview_validates_required_and_resolves_oneshot() {
     )
     .expect("컨텍스트 조회");
     assert!(ctx.2.iter().any(|m| m.role == "user" && m.content.contains("[인터뷰 응답]")));
+}
+
+#[tokio::test]
+async fn retry_snapshot_replaces_error_message_and_cleans_on_session_delete() {
+    let pool = DbPool::new_in_memory().expect("인메모리 DB 초기화");
+    let state = vellum_lib::shared::state::AppState::new(pool.clone());
+
+    let session = vellum_lib::domains::session::service::create_session(
+        &pool,
+        None,
+        Some("재시도 테스트".to_string()),
+        None,
+    )
+    .expect("세션 생성");
+
+    let (user_msg_id, user_msg_content, _history) =
+        vellum_lib::domains::chat::service::save_user_message_and_load_context_with_limits(
+            &pool,
+            &session.id,
+            "원래 질문",
+            20,
+            10,
+        )
+        .expect("사용자 메시지 저장");
+
+    let err_msg_id = vellum_lib::domains::chat::service::save_turn_completion_replacing_error(
+        &pool,
+        &session.id,
+        &user_msg_id,
+        &user_msg_content,
+        &[],
+        "⚠️ 오류 안내",
+        &[],
+        None,
+    )
+    .expect("오류 메시지 저장")
+    .expect("오류 메시지 ID 존재");
+
+    // 재시도 완료 시 기존 오류 메시지를 삭제하고 새 응답으로 대체 (user 메시지 중복 없음)
+    let _new_model_id = vellum_lib::domains::chat::service::save_turn_completion_replacing_error(
+        &pool,
+        &session.id,
+        &user_msg_id,
+        &user_msg_content,
+        &[],
+        "재시도 성공 응답",
+        &[],
+        Some(&err_msg_id),
+    )
+    .expect("재시도 응답 저장");
+
+    let msgs = vellum_lib::domains::chat::service::get_messages(&pool, &session.id, Some(20), None)
+        .expect("메시지 조회")
+        .messages;
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0].role, "user");
+    assert_eq!(msgs[1].role, "model");
+    assert_eq!(msgs[1].content, "재시도 성공 응답");
+
+    // 스냅샷 등록 후 세션 삭제 시 메모리 누수 없이 함께 제거되는지 검증
+    state.retry_snapshots.lock().await.insert(
+        session.id.clone(),
+        vellum_lib::domains::chat::model::RetrySnapshot {
+            session_id: session.id.clone(),
+            contents: vec![],
+            remaining_steps: 10,
+            model: "gemini-4-hydrogen".to_string(),
+            user_msg_id,
+            user_msg_content,
+            captured_secrets: vec![],
+            secret_placeholders: vec![],
+            last_error_message_id: None,
+        },
+    );
+    vellum_lib::domains::session::service::delete_session_with_state(&state, &session.id)
+        .await
+        .expect("세션 삭제");
+    assert!(!state.retry_snapshots.lock().await.contains_key(&session.id));
 }

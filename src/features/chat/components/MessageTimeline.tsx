@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useEffect, useRef } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, RotateCcw } from "lucide-react";
 import { VellumMark } from "../../../shared/components/VellumBrand";
 import { formatTimestamp } from "../../../shared/utils/format";
 import { parseToolMetaEntries } from "../helpers/chatHelper";
@@ -152,8 +152,10 @@ interface MessageTimelineProps {
   resolvingSkillIds?: Record<string, boolean>;
   pendingInterviews?: InterviewCardItem[];
   resolvingInterviewIds?: Record<string, boolean>;
+  canRetry?: boolean;
   onLoadOlder: (container: HTMLElement | null) => void;
   onSelectStarterPrompt: (prompt: string) => void;
+  onRetryChat?: () => void;
   onApproveMcp: (requestId: string) => void;
   onRejectMcp: (requestId: string) => void;
   onApproveSkill?: (requestId: string) => void;
@@ -185,8 +187,10 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
   resolvingSkillIds = {},
   pendingInterviews = [],
   resolvingInterviewIds = {},
+  canRetry = false,
   onLoadOlder,
   onSelectStarterPrompt,
+  onRetryChat,
   onApproveMcp,
   onRejectMcp,
   onApproveSkill = () => undefined,
@@ -197,6 +201,7 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const prevSessionRef = useRef<string | null>(null);
   const prevLastMsgIdRef = useRef<string | null>(null);
+  const prevCanRetryRef = useRef<boolean>(false);
 
   // 세션 전환 또는 최신 메시지 추가/스트리밍 시 하단 스크롤 유지
   useEffect(() => {
@@ -207,17 +212,20 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
     const lastId = messages[messages.length - 1]?.id ?? null;
     const sessionChanged = prevSessionRef.current !== sessionId;
     const latestAppended = lastId !== null && prevLastMsgIdRef.current !== lastId;
+    const retryBecameAvailable = !prevCanRetryRef.current && canRetry;
 
     if (
       sessionChanged ||
       latestAppended ||
       isStreaming ||
-      pendingInterviews.length > 0
+      pendingInterviews.length > 0 ||
+      retryBecameAvailable
     ) {
       el.scrollTop = el.scrollHeight;
     }
     prevSessionRef.current = sessionId;
     prevLastMsgIdRef.current = lastId;
+    prevCanRetryRef.current = canRetry;
   }, [
     sessionId,
     messages,
@@ -225,6 +233,7 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
     streamingText,
     pendingApprovals.length,
     pendingInterviews.length,
+    canRetry,
   ]);
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -431,6 +440,22 @@ export const MessageTimeline: React.FC<MessageTimelineProps> = ({
                   </div>
                 </div>
               </article>
+            )}
+
+            {canRetry && !isStreaming && onRetryChat && (
+              <div className="mb-6 flex items-center gap-3 rounded-lg border border-[var(--v-border)] bg-[var(--v-surface)] px-4 py-3 max-w-[68ch]">
+                <span className="font-vellum-sans text-[12.5px] text-[var(--v-muted)]">
+                  응답이 중단되었거나 오류가 발생했습니다. 직전 지점부터 이어서 진행할 수 있습니다.
+                </span>
+                <button
+                  type="button"
+                  onClick={onRetryChat}
+                  className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--v-accent)] bg-[var(--v-accent)] px-3 py-1.5 font-mono text-[11px] font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>다시 시도</span>
+                </button>
+              </div>
             )}
           </div>
         )}
