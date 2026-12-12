@@ -1626,7 +1626,16 @@ fn spawn_first_question_title_summary(
             .chars()
             .take(12)
             .collect();
-        if cleaned.is_empty() || cleaned == expected_auto_title {
+        if cleaned.is_empty() {
+            tracing::warn!(
+                target: "vellum::service",
+                session_id = %session_id,
+                raw_len = raw_summary.len(),
+                "첫 질문 자동 제목 요약 결과가 비어 있어 갱신을 건너뜁니다"
+            );
+            return;
+        }
+        if cleaned == expected_auto_title {
             return;
         }
 

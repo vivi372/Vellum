@@ -434,7 +434,7 @@ pub async fn generate_short_text(
             }
         ],
         "generationConfig": {
-            "maxOutputTokens": 256,
+            "maxOutputTokens": 1024,
             "temperature": 0.3
         }
     });
@@ -464,12 +464,39 @@ pub async fn generate_short_text(
         .await
         .map_err(|e| AppError::ChatStreamInterrupted(format!("제목 요약 파싱 실패: {e}")))?;
 
-    let text = json_body
-        .pointer("/candidates/0/content/parts/0/text")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let parts = json_body
+        .pointer("/candidates/0/content/parts")
+        .and_then(|v| v.as_array());
+
+    let mut text = String::new();
+    if let Some(parts) = parts {
+        for part in parts {
+            let is_thought = part
+                .get("thought")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if !is_thought
+                && let Some(t) = part.get("text").and_then(|v| v.as_str())
+            {
+                text.push_str(t);
+            }
+        }
+    }
+
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        let finish_reason = json_body
+            .pointer("/candidates/0/finishReason")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown");
+        tracing::warn!(
+            target: "vellum::clients::gemini",
+            model = %model,
+            finish_reason = %finish_reason,
+            parts_count = parts.map(|p| p.len()).unwrap_or(0),
+            "제목 요약 응답 텍스트가 비어 있습니다"
+        );
+    }
 
     Ok(text)
 }
