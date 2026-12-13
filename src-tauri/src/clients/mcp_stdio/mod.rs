@@ -10,8 +10,10 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::shared::error::AppError;
 
-/// JSON-RPC 요청/응답 타임아웃 (초)
+/// JSON-RPC 초기화·목록 조회 요청/응답 타임아웃 (초)
 const MCP_RPC_TIMEOUT_SECS: u64 = 15;
+/// 외부 MCP `tools/call` 도구 실행 타임아웃 (초 — 장시간 원격 질의 대응)
+const MCP_TOOL_CALL_TIMEOUT_SECS: u64 = 180;
 
 /// 외부 MCP 서버로부터 수집한 원시 도구 정의
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -30,6 +32,7 @@ pub struct McpStdioClient {
     next_id: AtomicU64,
     command_label: String,
     rpc_timeout: Duration,
+    tool_call_timeout: Duration,
 }
 
 impl McpStdioClient {
@@ -39,11 +42,12 @@ impl McpStdioClient {
         args: &[String],
         env: &HashMap<String, String>,
     ) -> Result<Self, AppError> {
-        Self::spawn_and_initialize_with_timeout(
+        Self::spawn_and_initialize_with_timeouts(
             command,
             args,
             env,
             Duration::from_secs(MCP_RPC_TIMEOUT_SECS),
+            Duration::from_secs(MCP_TOOL_CALL_TIMEOUT_SECS),
         )
         .await
     }
@@ -54,6 +58,17 @@ impl McpStdioClient {
         args: &[String],
         env: &HashMap<String, String>,
         rpc_timeout: Duration,
+    ) -> Result<Self, AppError> {
+        Self::spawn_and_initialize_with_timeouts(command, args, env, rpc_timeout, rpc_timeout).await
+    }
+
+    /// 초기화·목록 조회 타임아웃과 `tools/call` 실행 타임아웃을 분리해 MCP 프로세스를 스폰합니다.
+    async fn spawn_and_initialize_with_timeouts(
+        command: &str,
+        args: &[String],
+        env: &HashMap<String, String>,
+        rpc_timeout: Duration,
+        tool_call_timeout: Duration,
     ) -> Result<Self, AppError> {
         let started = Instant::now();
         let trimmed_cmd = command.trim();
@@ -101,6 +116,7 @@ impl McpStdioClient {
             next_id: AtomicU64::new(1),
             command_label: trimmed_cmd.to_string(),
             rpc_timeout,
+            tool_call_timeout,
         };
 
         // MCP initialize 핸드셰이크 수행
@@ -143,8 +159,19 @@ impl McpStdioClient {
         Ok(client)
     }
 
-    /// JSON-RPC 2.0 요청을 전송하고 일치하는 `id` 응답을 대기합니다.
+    /// 기본 `rpc_timeout`으로 JSON-RPC 2.0 요청을 전송하고 응답을 대기합니다.
     async fn send_request(&mut self, method: &str, params: Value) -> Result<Value, AppError> {
+        self.send_request_with_timeout(method, params, self.rpc_timeout)
+            .await
+    }
+
+    /// 지정된 타임아웃으로 JSON-RPC 2.0 요청을 전송하고 일치하는 `id` 응답을 대기합니다.
+    async fn send_request_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, AppError> {
         let req_id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let payload = json!({
             "jsonrpc": "2.0",
@@ -198,12 +225,11 @@ impl McpStdioClient {
             }
         };
 
-        tokio::time::timeout(self.rpc_timeout, read_fut)
+        tokio::time::timeout(timeout, read_fut)
             .await
             .map_err(|_| {
                 AppError::McpProtocolFailed(format!(
-                    "MCP '{method}' 응답 타임아웃 ({:?})",
-                    self.rpc_timeout
+                    "MCP '{method}' 응답 타임아웃 ({timeout:?})"
                 ))
             })?
     }
@@ -271,16 +297,17 @@ impl McpStdioClient {
         Ok(parsed)
     }
 
-    /// `tools/call`을 호출해 외부 MCP 도구를 실행합니다 (Unit 5 루프 연동용).
+    /// `tools/call`을 호출해 외부 MCP 도구를 실행합니다 (`tool_call_timeout` 적용).
     pub async fn call_tool(&mut self, name: &str, arguments: Value) -> Result<Value, AppError> {
         let started = Instant::now();
         let result = self
-            .send_request(
+            .send_request_with_timeout(
                 "tools/call",
                 json!({
                     "name": name,
                     "arguments": arguments
                 }),
+                self.tool_call_timeout,
             )
             .await?;
 
