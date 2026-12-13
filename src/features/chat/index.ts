@@ -1,6 +1,7 @@
 // 채팅 기능 모듈 공개 API
 export * from "./types/chat";
 export * from "./types/interview";
+export * from "./types/plan";
 export * from "./types/skillApproval";
 export * from "./api/chatApi";
 export * from "./api/interviewApi";
@@ -13,12 +14,14 @@ export * from "./hooks/useMcpApproval";
 export * from "./hooks/useInterview";
 export * from "./hooks/useSkillApproval";
 export * from "./hooks/useSkillMention";
+export * from "./hooks/useSessionPlan";
 export * from "./components/EditorialMarkdown";
 export * from "./components/ToolStatusBadge";
 export * from "./components/McpApprovalCard";
 export * from "./components/InterviewCard";
 export * from "./components/SkillApprovalCard";
 export * from "./components/SkillMentionPopover";
+export * from "./components/PlanChecklistBar";
 export * from "./components/ChatInput";
 export * from "./components/MessageTimeline";
 export * from "./ChatArea";

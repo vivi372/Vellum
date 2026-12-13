@@ -4,7 +4,7 @@ use tauri::{AppHandle, State};
 use tracing::Instrument;
 
 use crate::domains::chat::model::{
-    GetMessagesResponse, ResolveInterviewRequest, RetryChatRequest,
+    GetMessagesResponse, ResolveInterviewRequest, RetryChatRequest, SessionPlan,
 };
 use crate::domains::chat::service;
 use crate::shared::error::AppError;
@@ -18,6 +18,8 @@ pub async fn send_chat_message(
     state: State<'_, AppState>,
     session_id: String,
     message: String,
+    plan_mode: Option<bool>,
+    skills: Option<Vec<String>>,
     trace_id: Option<String>,
 ) -> Result<(), AppError> {
     let tid = trace_id
@@ -27,7 +29,8 @@ pub async fn send_chat_message(
         "ipc_send_chat_message",
         trace_id = %tid,
         session_id = %session_id,
-        message_len = message.len()
+        message_len = message.len(),
+        plan_mode = ?plan_mode
     );
 
     async move {
@@ -37,10 +40,21 @@ pub async fn send_chat_message(
             trace_id = %tid,
             session_id = %session_id,
             message_len = message.len(),
+            plan_mode = ?plan_mode,
+            skills = ?skills,
             "send_chat_message 진입"
         );
 
-        let result = service::send_chat_message(app, &state, session_id, message, tid.clone()).await;
+        let result = service::send_chat_message(
+            app,
+            &state,
+            session_id,
+            message,
+            plan_mode,
+            skills,
+            tid.clone(),
+        )
+        .await;
         let elapsed_ms = started.elapsed().as_millis() as u64;
 
         match &result {
@@ -291,6 +305,107 @@ pub async fn retry_chat(
                 error_code = %err.code(),
                 elapsed_ms = elapsed_ms,
                 "retry_chat 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 세션에 저장된 작업 계획(`sessions.plan_json`)을 조회하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn get_session_plan(
+    state: State<'_, AppState>,
+    session_id: String,
+    trace_id: Option<String>,
+) -> Result<Option<SessionPlan>, AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_get_session_plan",
+        trace_id = %tid,
+        session_id = %session_id
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            session_id = %session_id,
+            "get_session_plan 진입"
+        );
+
+        let result = service::get_session_plan(&state.db, &session_id).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(plan) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                has_plan = plan.is_some(),
+                elapsed_ms = elapsed_ms,
+                "get_session_plan 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "get_session_plan 실패: {err}"
+            ),
+        }
+        result
+    }
+    .instrument(span)
+    .await
+}
+
+/// 세션에 저장된 작업 계획(`sessions.plan_json`)을 초기화하는 Tauri IPC 커맨드
+#[tauri::command]
+pub async fn clear_session_plan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    trace_id: Option<String>,
+) -> Result<(), AppError> {
+    let tid = trace_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(new_id);
+    let span = tracing::info_span!(
+        "ipc_clear_session_plan",
+        trace_id = %tid,
+        session_id = %session_id
+    );
+
+    async move {
+        let started = Instant::now();
+        tracing::info!(
+            target: "vellum::controller",
+            trace_id = %tid,
+            session_id = %session_id,
+            "clear_session_plan 진입"
+        );
+
+        let result = service::clear_session_plan(&app, &state.db, &session_id).await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+
+        match &result {
+            Ok(()) => tracing::info!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                result = "()",
+                elapsed_ms = elapsed_ms,
+                "clear_session_plan 응답 완료"
+            ),
+            Err(err) => tracing::error!(
+                target: "vellum::controller",
+                trace_id = %tid,
+                error_code = %err.code(),
+                elapsed_ms = elapsed_ms,
+                "clear_session_plan 실패: {err}"
             ),
         }
         result

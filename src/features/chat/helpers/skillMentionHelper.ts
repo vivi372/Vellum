@@ -1,6 +1,13 @@
 // 채팅 입력창 @스킬명 멘션 감지, 필터링 및 텍스트 치환 순수 헬퍼
 
+import type { MentionItem } from "../types/plan";
 import type { SkillMentionOption } from "../types/skillApproval";
+
+export const PLAN_MENTION_OPTION: MentionItem = {
+  kind: "plan",
+  name: "plan",
+  description: "단계별 작업 계획을 세우고 체크리스트로 진행",
+};
 
 export interface MentionTriggerState {
   open: boolean;
@@ -16,7 +23,7 @@ export function detectMentionAtCaret(
   caretPos: number
 ): MentionTriggerState {
   const textBeforeCaret = value.slice(0, caretPos);
-  const match = textBeforeCaret.match(/(?:^|\s)@([a-z0-9-]*)$/);
+  const match = textBeforeCaret.match(/(?:^|\s)@([^\s@]*)$/);
   if (!match) {
     return { open: false, query: "", startIdx: -1 };
   }
@@ -59,5 +66,40 @@ export function applySkillMentionSelection(
   return {
     nextText: `${before}${inserted}${after}`,
     nextCaret: before.length + inserted.length,
+  };
+}
+
+/**
+ * 검색어(`query`)로 활성 스킬과 내장 `@plan` 모드를 함께 필터링합니다.
+ */
+export function filterMentionItems(
+  skills: SkillMentionOption[],
+  query: string
+): { skills: SkillMentionOption[]; includePlan: boolean } {
+  const matchedSkills = filterMentionSkills(skills, query);
+  const q = query.trim().toLowerCase();
+  const includePlan =
+    !q ||
+    PLAN_MENTION_OPTION.name.includes(q) ||
+    PLAN_MENTION_OPTION.description.toLowerCase().includes(q);
+  return { skills: matchedSkills, includePlan };
+}
+
+/**
+ * 칩 선택 시 입력창의 `@검색어` 토큰만 제거하고 다음 커서 인덱스를 반환합니다.
+ */
+export function stripMentionTriggerAtCaret(
+  value: string,
+  caretPos: number,
+  startIdx: number
+): { nextText: string; nextCaret: number } {
+  const safeStart = startIdx >= 0 ? startIdx : 0;
+  const before = value.slice(0, safeStart);
+  const after = value.slice(caretPos);
+  const needsSpaceTrim = before.endsWith(" ") && after.startsWith(" ");
+  const nextAfter = needsSpaceTrim ? after.slice(1) : after;
+  return {
+    nextText: `${before}${nextAfter}`,
+    nextCaret: before.length,
   };
 }

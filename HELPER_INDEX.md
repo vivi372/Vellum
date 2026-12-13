@@ -53,3 +53,8 @@
 | `src/features/preview/helpers/csvPreviewHelper.ts` | `parseCsvContent`, `filterAndSortCsvRows`, `computeCsvHighlightMatches` | RFC-4180 CSV 파싱, 필터/정렬, 1,000행 페이지네이션 및 하이라이트 페이지 계산 시 (CsvViewer) |
 | `src/features/chat/helpers/skillMentionHelper.ts` | `detectMentionAtCaret`, `filterMentionSkills`, `applySkillMentionSelection` | 채팅 입력창 `@스킬명` 멘션 트리거 감지, 활성 스킬 필터링 및 선택 치환 시 (useSkillMention) |
 | `src/features/preview/helpers/xlsxHighlightHelper.ts` | `findXlsxHighlightTarget` | `.xlsx` Univer `workbookData`와 `highlight` 정보로 활성화할 시트 ID 및 포커스 셀 좌표 계산 시 (XlsxUniverViewer) |
+| `src-tauri/src/domains/chat/helper/mod.rs` | `parse_update_plan_args` | `update_plan` 도구 인자(`id`, `label`, `status`, 최대 20단계) 검증·정규화 시 (chat/service) |
+| `src-tauri/src/domains/chat/helper/mod.rs` | `build_update_plan_function_response` | `update_plan` 실행 후 모델에 완료/전체 건수와 남은 단계 요약을 반환할 때 (chat/service) |
+| `src-tauri/src/domains/chat/helper/mod.rs` | `normalize_user_message_with_mentions` | `send_chat_message`의 `planMode`/`skills`와 본문 `@plan`/`@스킬명` 멘션을 병합·정규화할 때 (chat/service) |
+| `src/features/chat/helpers/skillMentionHelper.ts` | `filterMentionItems` | `@` 팝오버에서 활성 스킬과 내장 `@plan` 모드를 검색어로 함께 필터링할 때 (useSkillMention) |
+| `src/features/chat/helpers/skillMentionHelper.ts` | `stripMentionTriggerAtCaret` | 멘션 칩 선택 시 입력창의 `@검색어` 토큰만 제거하고 커서를 복원할 때 (useSkillMention) |

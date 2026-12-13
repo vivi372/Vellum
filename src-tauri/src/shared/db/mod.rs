@@ -55,6 +55,7 @@ pub fn init_schema(conn: &Connection) -> Result<(), AppError> {
             title TEXT NOT NULL,
             workspace_path TEXT,
             context_anchor_at INTEGER,
+            plan_json TEXT,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         );
@@ -75,5 +76,27 @@ pub fn init_schema(conn: &Connection) -> Result<(), AppError> {
     )
     .map_err(|e| AppError::DbInitFailed(format!("스키마 초기화 실패: {e}")))?;
 
+    ensure_sessions_plan_json_column(conn)?;
+
+    Ok(())
+}
+
+/// 기존 DB의 `sessions` 테이블에 `plan_json` 컬럼이 없으면 마이그레이션으로 추가합니다.
+fn ensure_sessions_plan_json_column(conn: &Connection) -> Result<(), AppError> {
+    let mut stmt = conn
+        .prepare("PRAGMA table_info(sessions)")
+        .map_err(|e| AppError::DbInitFailed(format!("sessions 스키마 조회 실패: {e}")))?;
+    let columns = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| AppError::DbInitFailed(format!("sessions 컬럼 순회 실패: {e}")))?;
+    for col in columns {
+        let name = col
+            .map_err(|e| AppError::DbInitFailed(format!("sessions 컬럼명 읽기 실패: {e}")))?;
+        if name == "plan_json" {
+            return Ok(());
+        }
+    }
+    conn.execute("ALTER TABLE sessions ADD COLUMN plan_json TEXT", [])
+        .map_err(|e| AppError::DbInitFailed(format!("sessions.plan_json 마이그레이션 실패: {e}")))?;
     Ok(())
 }

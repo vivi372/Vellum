@@ -57,6 +57,9 @@ pub enum AppError {
     #[error(".xlsx 도구 인자가 올바르지 않습니다: {0}")]
     ToolXlsxInvalidArg(String),
 
+    #[error("작업 계획(update_plan) 인자가 올바르지 않습니다: {0}")]
+    ToolInvalidPlanArgs(String),
+
     #[error("설정 값이 올바르지 않습니다: {0}")]
     SettingsInvalidConfig(String),
 
@@ -101,6 +104,7 @@ impl AppError {
             AppError::ToolExecutionFailed(_) => "TOOL_TOAST_EXECUTION_FAILED",
             AppError::ToolXlsxParseFailed(_) => "TOOL_TOAST_XLSX_PARSE_FAILED",
             AppError::ToolXlsxInvalidArg(_) => "TOOL_TOAST_XLSX_INVALID_ARG",
+            AppError::ToolInvalidPlanArgs(_) => "TOOL_TOAST_INVALID_PLAN_ARGS",
             AppError::SettingsInvalidConfig(_) => "SETTINGS_MODAL_INVALID_CONFIG",
             AppError::DbInitFailed(_) => "DB_MODAL_INIT_FAILED",
             AppError::DbQueryFailed(_) => "DB_MODAL_QUERY_FAILED",

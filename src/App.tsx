@@ -5,11 +5,13 @@ import "./App.css";
 import {
   ChatArea,
   type ChatInputHandle,
+  type ChatSendOptions,
   type ChatToolStatusPayload,
   useChatStream,
   useInterview,
   useMcpApproval,
   useMessagePagination,
+  useSessionPlan,
   useSkillApproval,
 } from "./features/chat";
 import { PreviewPanel, usePreviewTabs } from "./features/preview";
@@ -48,6 +50,7 @@ function runSafely(promise: Promise<unknown>): void {
 interface PendingSendItem {
   sessionId: string | null;
   message: string;
+  options?: ChatSendOptions;
   resolve: () => void;
   reject: (err: unknown) => void;
 }
@@ -286,6 +289,11 @@ function App() {
     onStreamError: handleStreamError,
   });
 
+  const {
+    plan: sessionPlan,
+    clearPlan: clearSessionPlan,
+  } = useSessionPlan(activeSessionId);
+
   // 첫 응답 청크 또는 도구 상태가 도착하면 임시 세션 확정
   useEffect(() => {
     if (
@@ -310,7 +318,7 @@ function App() {
     }
     pendingSendRef.current = null;
     const targetId = pending.sessionId;
-    sendMessage(pending.message, targetId)
+    sendMessage(pending.message, targetId, pending.options)
       .then(() => {
         appendMessage({
           id: `local-user-${Date.now()}`,
@@ -424,12 +432,13 @@ function App() {
   );
 
   const handleSendMessage = useCallback(
-    async (text: string): Promise<void> => {
+    async (text: string, options?: ChatSendOptions): Promise<void> => {
       if (!activeSessionId) {
         return new Promise<void>((resolve, reject) => {
           pendingSendRef.current = {
             sessionId: null,
             message: text,
+            options,
             resolve,
             reject,
           };
@@ -456,7 +465,7 @@ function App() {
         });
       }
 
-      await sendMessage(text);
+      await sendMessage(text, undefined, options);
       appendMessage({
         id: `local-user-${Date.now()}`,
         sessionId: activeSessionId,
@@ -588,9 +597,11 @@ function App() {
             resolvingInterviewIds={resolvingInterviewIds}
             activeSkills={activeSkillOptions}
             canRetry={canRetry}
+            sessionPlan={sessionPlan}
             chatInputRef={chatInputRef}
             onLoadOlder={(el) => runSafely(loadOlderMessages(el))}
             onSendMessage={handleSendMessage}
+            onClearSessionPlan={() => runSafely(clearSessionPlan())}
             onRetryChat={() => runSafely(retryChat())}
             onAbortStream={() => runSafely(abortStream())}
             onApproveMcp={(id) => runSafely(approveMcp(id))}

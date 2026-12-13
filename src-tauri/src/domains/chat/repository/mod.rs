@@ -426,3 +426,131 @@ pub fn update_message_content(
         }
     }
 }
+
+/// 세션에 저장된 `plan_json` 문자열을 조회합니다.
+pub fn get_session_plan_json(
+    conn: &Connection,
+    session_id: &str,
+) -> Result<Option<String>, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "SELECT plan_json FROM sessions",
+        session_id = %session_id,
+        "세션 플랜 JSON 조회 시작"
+    );
+
+    let result = conn
+        .query_row(
+            "SELECT plan_json FROM sessions WHERE id = ?1",
+            params![session_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map_err(AppError::from)
+        .map(|opt| opt.flatten());
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(found) => tracing::info!(
+            target: "vellum::repository",
+            query = "SELECT plan_json FROM sessions",
+            session_id = %session_id,
+            found = found.is_some(),
+            elapsed_ms = elapsed_ms,
+            "세션 플랜 JSON 조회 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "SELECT plan_json FROM sessions",
+            session_id = %session_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "세션 플랜 JSON 조회 실패: {err}"
+        ),
+    }
+    result
+}
+
+/// 세션의 `plan_json`을 새 플랜 JSON으로 갱신(덮어쓰기)합니다.
+pub fn update_session_plan_json(
+    conn: &Connection,
+    session_id: &str,
+    plan_json: &str,
+) -> Result<usize, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "UPDATE sessions SET plan_json",
+        session_id = %session_id,
+        json_len = plan_json.len(),
+        "세션 플랜 JSON 갱신 시작"
+    );
+
+    let result = conn
+        .execute(
+            "UPDATE sessions SET plan_json = ?2 WHERE id = ?1",
+            params![session_id, plan_json],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(affected) => tracing::info!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET plan_json",
+            session_id = %session_id,
+            affected = affected,
+            elapsed_ms = elapsed_ms,
+            "세션 플랜 JSON 갱신 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET plan_json",
+            session_id = %session_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "세션 플랜 JSON 갱신 실패: {err}"
+        ),
+    }
+    result
+}
+
+/// 세션의 `plan_json`을 `NULL`로 초기화합니다.
+pub fn clear_session_plan_json(conn: &Connection, session_id: &str) -> Result<usize, AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::repository",
+        query = "UPDATE sessions SET plan_json = NULL",
+        session_id = %session_id,
+        "세션 플랜 JSON 초기화 시작"
+    );
+
+    let result = conn
+        .execute(
+            "UPDATE sessions SET plan_json = NULL WHERE id = ?1",
+            params![session_id],
+        )
+        .map_err(AppError::from);
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(affected) => tracing::info!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET plan_json = NULL",
+            session_id = %session_id,
+            affected = affected,
+            elapsed_ms = elapsed_ms,
+            "세션 플랜 JSON 초기화 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::repository",
+            query = "UPDATE sessions SET plan_json = NULL",
+            session_id = %session_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "세션 플랜 JSON 초기화 실패: {err}"
+        ),
+    }
+    result
+}

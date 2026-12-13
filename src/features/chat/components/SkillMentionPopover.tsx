@@ -1,6 +1,8 @@
 // 채팅 입력창 상단 @스킬명 자동완성 팝오버 컴포넌트
 
 import type React from "react";
+import { PLAN_MENTION_OPTION } from "../helpers/skillMentionHelper";
+import type { MentionItem } from "../types/plan";
 import type { SkillMentionOption } from "../types/skillApproval";
 
 interface SkillMentionRowProps {
@@ -56,25 +58,46 @@ interface SkillMentionPopoverProps {
   isOpen: boolean;
   query: string;
   skills: SkillMentionOption[];
+  includePlan?: boolean;
   activeIndex: number;
   onHoverIndex: (index: number) => void;
   onSelectSkill: (skill: SkillMentionOption) => void;
+  onSelectPlan?: () => void;
 }
 
 /**
- * `@` 입력 시 채팅 입력창 바로 위에 플로팅 노출되는 활성 스킬 자동완성 팝오버입니다.
+ * `@` 입력 시 채팅 입력창 바로 위에 플로팅 노출되는 활성 스킬 및 내장 `@plan` 자동완성 팝오버입니다.
  */
 export const SkillMentionPopover: React.FC<SkillMentionPopoverProps> = ({
   isOpen,
   query,
   skills,
+  includePlan = true,
   activeIndex,
   onHoverIndex,
   onSelectSkill,
+  onSelectPlan,
 }) => {
   if (!isOpen) {
     return null;
   }
+
+  const planIndex = skills.length;
+  const isPlanHighlighted = includePlan && activeIndex === planIndex;
+  const planOption: SkillMentionOption = {
+    name: PLAN_MENTION_OPTION.name,
+    description: PLAN_MENTION_OPTION.description,
+  };
+  const hasAnyResult = skills.length > 0 || includePlan;
+
+  const handleSelectPlan = () => {
+    if (onSelectPlan) {
+      onSelectPlan();
+      return;
+    }
+    const item: MentionItem = PLAN_MENTION_OPTION;
+    onSelectSkill({ name: item.name, description: item.description });
+  };
 
   return (
     <div
@@ -84,27 +107,52 @@ export const SkillMentionPopover: React.FC<SkillMentionPopoverProps> = ({
     >
       <div className="px-3 py-1.5 bg-[var(--v-canvas)] border-b border-[var(--v-border)] flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--v-muted)]">
         <span>
-          SKILL MENTIONS {query ? `· FILTER "@${query}"` : "· ACTIVE SKILLS"}
+          MENTIONS {query ? `· FILTER "@${query}"` : "· SKILLS & MODE"}
         </span>
         <span>↑↓ NAVIGATE · ENTER SELECT · ESC CLOSE</span>
       </div>
 
-      {skills.length === 0 ? (
+      {!hasAnyResult ? (
         <div className="px-3.5 py-3 font-mono text-[11.5px] text-[var(--v-muted)]">
-          일치하는 활성 스킬이 없습니다.
+          일치하는 활성 스킬 또는 모드가 없습니다.
         </div>
       ) : (
-        <div className="max-h-52 overflow-y-auto divide-y divide-[var(--v-border)]">
-          {skills.map((skill, idx) => (
-            <SkillMentionRow
-              key={skill.name}
-              skill={skill}
-              index={idx}
-              isHighlighted={idx === activeIndex}
-              onHoverIndex={onHoverIndex}
-              onSelect={onSelectSkill}
-            />
-          ))}
+        <div className="max-h-60 overflow-y-auto">
+          {skills.length > 0 && (
+            <div className="divide-y divide-[var(--v-border)]">
+              {skills.map((skill, idx) => (
+                <SkillMentionRow
+                  key={skill.name}
+                  skill={skill}
+                  index={idx}
+                  isHighlighted={idx === activeIndex}
+                  onHoverIndex={onHoverIndex}
+                  onSelect={onSelectSkill}
+                />
+              ))}
+            </div>
+          )}
+
+          {includePlan && (
+            <div
+              className={
+                skills.length > 0
+                  ? "border-t border-[var(--v-border)]"
+                  : undefined
+              }
+            >
+              <div className="px-3.5 py-1 bg-[var(--v-canvas)] border-b border-[var(--v-border)] font-mono text-[9.5px] uppercase tracking-[0.05em] text-[var(--v-muted)]">
+                BUILTIN MODE
+              </div>
+              <SkillMentionRow
+                skill={planOption}
+                index={planIndex}
+                isHighlighted={isPlanHighlighted}
+                onHoverIndex={onHoverIndex}
+                onSelect={handleSelectPlan}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

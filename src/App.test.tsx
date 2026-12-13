@@ -556,7 +556,8 @@ describe("App Unit 6 UI 바인딩", () => {
     });
     expect(screen.getByText("@csv-report")).toBeTruthy();
     fireEvent.keyDown(textarea, { key: "Enter" });
-    expect(textarea.value).toBe("@csv-report ");
+    expect(textarea.value).toBe("");
+    expect(screen.getByRole("button", { name: "@csv-report 멘션 제거" })).toBeTruthy();
 
     // 2) chat:preview_trigger (.csv) 수신 시 CsvViewer 렌더링
     act(() => {

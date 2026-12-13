@@ -155,3 +155,40 @@ pub struct RetrySnapshot {
     pub secret_placeholders: Vec<(String, String)>,
     pub last_error_message_id: Option<String>,
 }
+
+/// 플랜 단계 진행 상태 (`pending` | `in_progress` | `done`)
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanStepStatus {
+    Pending,
+    InProgress,
+    Done,
+}
+
+/// 플랜 체크리스트의 개별 단계 항목
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    pub id: String,
+    pub label: String,
+    pub status: PlanStepStatus,
+}
+
+/// 세션별 영구 보관되는 작업 계획(`sessions.plan_json`) DTO
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionPlan {
+    pub session_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub steps: Vec<PlanStep>,
+    pub updated_at: i64,
+}
+
+/// `chat:plan_updated` 이벤트 페이로드
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPlanUpdatedPayload {
+    pub session_id: String,
+    pub plan: Option<SessionPlan>,
+}

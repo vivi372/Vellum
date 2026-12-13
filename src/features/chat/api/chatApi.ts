@@ -7,6 +7,7 @@ import type {
   RetryChatRequest,
   SendChatMessageRequest,
 } from "../types/chat";
+import type { SessionPlan } from "../types/plan";
 
 /** 백엔드 Gemini SSE 스트리밍 및 에이전트 루프를 시작합니다. */
 export async function sendChatMessage(
@@ -15,6 +16,24 @@ export async function sendChatMessage(
   return invokeCommand<void>("send_chat_message", {
     sessionId: payload.sessionId,
     message: payload.message,
+    planMode: payload.planMode,
+    skills: payload.skills,
+  });
+}
+
+/** 세션에 저장된 작업 계획(`sessions.plan_json`)을 조회합니다. */
+export async function getSessionPlan(
+  sessionId: string
+): Promise<SessionPlan | null> {
+  return invokeCommand<SessionPlan | null>("get_session_plan", {
+    sessionId,
+  });
+}
+
+/** 세션에 저장된 작업 계획(`sessions.plan_json`)을 초기화합니다. */
+export async function clearSessionPlan(sessionId: string): Promise<void> {
+  return invokeCommand<void>("clear_session_plan", {
+    sessionId,
   });
 }
 

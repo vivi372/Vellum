@@ -10,12 +10,18 @@ import type {
   InterviewAnswer,
   InterviewCardItem,
 } from "./types/interview";
+import type { SessionPlan } from "./types/plan";
 import type {
   SkillApprovalItem,
   SkillMentionOption,
 } from "./types/skillApproval";
-import { ChatInput, type ChatInputHandle } from "./components/ChatInput";
+import {
+  ChatInput,
+  type ChatInputHandle,
+  type ChatSendOptions,
+} from "./components/ChatInput";
 import { MessageTimeline } from "./components/MessageTimeline";
+import { PlanChecklistBar } from "./components/PlanChecklistBar";
 
 interface ChatAreaProps {
   sessionId: string | null;
@@ -40,9 +46,14 @@ interface ChatAreaProps {
   resolvingInterviewIds?: Record<string, boolean>;
   activeSkills?: SkillMentionOption[];
   canRetry?: boolean;
+  sessionPlan?: SessionPlan | null;
   chatInputRef: React.RefObject<ChatInputHandle | null>;
   onLoadOlder: (container: HTMLElement | null) => void;
-  onSendMessage: (message: string) => Promise<void> | void;
+  onSendMessage: (
+    message: string,
+    options?: ChatSendOptions
+  ) => Promise<void> | void;
+  onClearSessionPlan?: () => Promise<void> | void;
   onRetryChat?: () => void;
   onAbortStream: () => void;
   onApproveMcp: (requestId: string) => void;
@@ -79,9 +90,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   resolvingInterviewIds = {},
   activeSkills = [],
   canRetry = false,
+  sessionPlan = null,
   chatInputRef,
   onLoadOlder,
   onSendMessage,
+  onClearSessionPlan,
   onRetryChat,
   onAbortStream,
   onApproveMcp,
@@ -127,6 +140,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         onRejectSkill={onRejectSkill}
         onSubmitInterview={onSubmitInterview}
         onSkipInterview={onSkipInterview}
+      />
+
+      <PlanChecklistBar
+        plan={sessionPlan}
+        previewOpen={previewOpen}
+        onClear={onClearSessionPlan ?? (() => undefined)}
       />
 
       <ChatInput

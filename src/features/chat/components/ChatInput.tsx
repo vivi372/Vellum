@@ -2,14 +2,21 @@
 
 import type React from "react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ArrowUp, FileText, Square, X } from "lucide-react";
+import { ArrowUp, FileText, ListTodo, Sparkles, Square, X } from "lucide-react";
 import {
   formatMessageWithAttachedFiles,
   insertPathAtCursor,
 } from "../helpers/chatHelper";
+import { PLAN_MENTION_OPTION } from "../helpers/skillMentionHelper";
 import { useSkillMention } from "../hooks/useSkillMention";
+import type { MentionItem } from "../types/plan";
 import type { SkillMentionOption } from "../types/skillApproval";
 import { SkillMentionPopover } from "./SkillMentionPopover";
+
+export interface ChatSendOptions {
+  planMode?: boolean;
+  skills?: string[];
+}
 
 export interface ChatInputHandle {
   insertAtCursor: (text: string) => void;
@@ -24,9 +31,46 @@ interface ChatInputProps {
   cachedContentTokenCount: number;
   disabled?: boolean;
   activeSkills?: SkillMentionOption[];
-  onSend: (message: string) => Promise<void> | void;
+  onSend: (
+    message: string,
+    options?: ChatSendOptions
+  ) => Promise<void> | void;
   onAbort: () => void;
 }
+
+interface MentionChipProps {
+  mention: MentionItem;
+  onRemove: (item: MentionItem) => void;
+}
+
+const MentionChip: React.FC<MentionChipProps> = ({ mention, onRemove }) => {
+  const isPlan = mention.kind === "plan";
+  const chipToneClass = isPlan
+    ? "bg-[var(--v-accent-tint)] border-[var(--v-accent)]/40 text-[var(--v-accent)]"
+    : "bg-[var(--v-subtle)] border-[var(--v-border)] text-[var(--v-ink)]";
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 border text-[11.5px] font-mono ${chipToneClass}`}
+      title={mention.description}
+    >
+      {isPlan ? (
+        <ListTodo className="w-3 h-3 shrink-0" />
+      ) : (
+        <Sparkles className="w-3 h-3 text-[var(--v-accent)] shrink-0" />
+      )}
+      <span>@{mention.name}</span>
+      <button
+        type="button"
+        onClick={() => onRemove(mention)}
+        aria-label={`@${mention.name} 멘션 제거`}
+        className="opacity-70 hover:opacity-100"
+      >
+        <X className="w-3 h-3" />
+      </button>
+    </span>
+  );
+};
 
 /**
  * 커서 위치 기반 경로 삽입(`+` 버튼 연동), 모델·캐시 지표 표시, 전송/중단 전환을 제공하는 입력창입니다.
@@ -47,8 +91,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
   ) {
     const [inputValue, setInputValue] = useState("");
     const [attachedFiles, setAttachedFiles] = useState<string[]>([]);
+    const [selectedMentions, setSelectedMentions] = useState<MentionItem[]>([]);
     const inputValueRef = useRef("");
     const attachedFilesRef = useRef<string[]>([]);
+    const selectedMentionsRef = useRef<MentionItem[]>([]);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const cursorPosRef = useRef<{ start: number; end: number }>({
       start: 0,
@@ -126,20 +172,44 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       setInputValue(next);
     };
 
+    const handleAddMentionChip = (item: MentionItem) => {
+      setSelectedMentions((prev) => {
+        if (prev.some((m) => m.kind === item.kind && m.name === item.name)) {
+          return prev;
+        }
+        const next = [...prev, item];
+        selectedMentionsRef.current = next;
+        return next;
+      });
+    };
+
+    const handleRemoveMentionChip = (item: MentionItem) => {
+      setSelectedMentions((prev) => {
+        const next = prev.filter(
+          (m) => !(m.kind === item.kind && m.name === item.name)
+        );
+        selectedMentionsRef.current = next;
+        return next;
+      });
+    };
+
     const {
       mentionOpen,
       mentionQuery,
       filteredSkills,
+      includePlan,
       activeIndex,
       setActiveIndex,
       syncMentionFromInput,
       closeMention,
       selectMentionSkill,
+      selectMentionItem,
       handleMentionKeyDown,
     } = useSkillMention({
       skills: activeSkills,
       value: inputValue,
       onChangeValue: handleMentionValueChange,
+      onSelectMention: handleAddMentionChip,
       textareaRef,
     });
 
@@ -166,17 +236,40 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const handleSendClick = async () => {
       const trimmed = inputValueRef.current.trim();
       const files = attachedFilesRef.current;
+      const mentions = selectedMentionsRef.current;
       if ((!trimmed && files.length === 0) || isStreaming || disabled) {
         return;
       }
-      const payload = formatMessageWithAttachedFiles(trimmed, files);
+      const planMode = mentions.some((m) => m.kind === "plan");
+      const skills = mentions
+        .filter((m) => m.kind === "skill")
+        .map((m) => m.name);
+
+      const prefixTokens: string[] = [];
+      if (planMode && !trimmed.split(/\s+/).includes("@plan")) {
+        prefixTokens.push("@plan");
+      }
+      for (const skillName of skills) {
+        const token = `@${skillName}`;
+        if (!trimmed.split(/\s+/).includes(token)) {
+          prefixTokens.push(token);
+        }
+      }
+      const baseWithMentions =
+        prefixTokens.length > 0
+          ? `${prefixTokens.join(" ")}${trimmed ? ` ${trimmed}` : ""}`
+          : trimmed;
+      const payload = formatMessageWithAttachedFiles(baseWithMentions, files);
+
       try {
-        await onSend(payload);
+        await onSend(payload, { planMode, skills });
         inputValueRef.current = "";
         attachedFilesRef.current = [];
+        selectedMentionsRef.current = [];
         cursorPosRef.current = { start: 0, end: 0 };
         setInputValue("");
         setAttachedFiles([]);
+        setSelectedMentions([]);
         closeMention();
       } catch {
         // IPC 오류 시 사용자가 작성한 입력 내용을 유지해 재전송할 수 있게 합니다.
@@ -188,6 +281,23 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         return;
       }
       if (handleMentionKeyDown(e)) {
+        return;
+      }
+      const el = textareaRef.current;
+      const caretAtStart = el
+        ? (el.selectionStart ?? 0) === 0 && (el.selectionEnd ?? 0) === 0
+        : inputValueRef.current.length === 0;
+      if (
+        e.key === "Backspace" &&
+        caretAtStart &&
+        selectedMentionsRef.current.length > 0
+      ) {
+        e.preventDefault();
+        const last =
+          selectedMentionsRef.current[selectedMentionsRef.current.length - 1];
+        if (last) {
+          handleRemoveMentionChip(last);
+        }
         return;
       }
       if (e.key === "Enter" && !e.shiftKey) {
@@ -217,16 +327,25 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
               isOpen={mentionOpen}
               query={mentionQuery}
               skills={filteredSkills}
+              includePlan={includePlan}
               activeIndex={activeIndex}
               onHoverIndex={setActiveIndex}
               onSelectSkill={selectMentionSkill}
+              onSelectPlan={() => selectMentionItem(PLAN_MENTION_OPTION)}
             />
             <div
               onClick={handleContainerClick}
               className="bg-[var(--v-paper)] border border-[var(--v-border)] focus-within:border-[var(--v-border-hover)] rounded-none p-3 cursor-text transition-colors duration-150"
             >
-            {attachedFiles.length > 0 && (
+            {(selectedMentions.length > 0 || attachedFiles.length > 0) && (
               <div className="flex flex-wrap gap-1.5 pb-2 mb-2 border-b border-[var(--v-subtle)]">
+                {selectedMentions.map((mention) => (
+                  <MentionChip
+                    key={`${mention.kind}-${mention.name}`}
+                    mention={mention}
+                    onRemove={handleRemoveMentionChip}
+                  />
+                ))}
                 {attachedFiles.map((filePath) => (
                   <span
                     key={filePath}

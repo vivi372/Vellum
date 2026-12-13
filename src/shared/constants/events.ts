@@ -6,6 +6,7 @@ export const TAURI_EVENTS = {
   CHAT_SKILL_APPROVAL_REQUEST: "chat:skill_approval_request",
   CHAT_INTERVIEW_REQUEST: "chat:interview_request",
   CHAT_PREVIEW_TRIGGER: "chat:preview_trigger",
+  CHAT_PLAN_UPDATED: "chat:plan_updated",
   CHAT_DONE: "chat:done",
   CHAT_ERROR: "chat:error",
   SESSION_TITLE_UPDATED: "session:title_updated",

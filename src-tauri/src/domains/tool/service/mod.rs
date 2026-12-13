@@ -1089,6 +1089,33 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
             }),
         },
         ToolDefinition {
+            name: "update_plan".to_string(),
+            description: "복잡하거나 다단계인 파이프라인 작업의 단계 목록을 등록하고 각 단계의 진행 상태(pending, in_progress, done)를 갱신합니다.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "작업 계획 제목 (선택)" },
+                    "steps": {
+                        "type": "array",
+                        "description": "작업 단계 목록 (1~20개)",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "string", "description": "단계 식별자 (예: step_1)" },
+                                "label": { "type": "string", "description": "단계 설명" },
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["pending", "in_progress", "done"]
+                                }
+                            },
+                            "required": ["id", "label", "status"]
+                        }
+                    }
+                },
+                "required": ["steps"]
+            }),
+        },
+        ToolDefinition {
             name: "xlsx_export_sql".to_string(),
             description: ".xlsx 시트 데이터를 이스케이프된 INSERT 또는 UPSERT SQL 문으로 변환합니다. out_path(.md 등)를 지정하면 파일 저장 후 프리뷰를 갱신합니다.".to_string(),
             parameters: json!({

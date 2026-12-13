@@ -3,6 +3,7 @@ import { notifyInvokeError } from "../../../shared/api/tauriClient";
 import { TAURI_EVENTS } from "../../../shared/constants/events";
 import { useTauriEvent } from "../../../shared/hooks/useTauriEvent";
 import { abortChat, retryChat as retryChatApi, sendChatMessage } from "../api/chatApi";
+import type { ChatSendOptions } from "../components/ChatInput";
 import type {
   ChatChunkEvent,
   ChatDoneEvent,
@@ -23,7 +24,11 @@ export interface UseChatStreamResult {
   cachedContentTokenCount: number | null;
   totalCachedTokens: number;
   canRetry: boolean;
-  sendMessage: (message: string, overrideSessionId?: string) => Promise<void>;
+  sendMessage: (
+    message: string,
+    overrideSessionId?: string,
+    options?: ChatSendOptions
+  ) => Promise<void>;
   retryChat: () => Promise<void>;
   abortStream: () => Promise<void>;
 }
@@ -174,7 +179,11 @@ export function useChatStream({
   );
 
   const sendMessage = useCallback(
-    async (message: string, overrideSessionId?: string): Promise<void> => {
+    async (
+      message: string,
+      overrideSessionId?: string,
+      options?: ChatSendOptions
+    ): Promise<void> => {
       const targetSessionId = overrideSessionId ?? sessionId;
       if (!targetSessionId || !message.trim()) {
         return;
@@ -189,7 +198,12 @@ export function useChatStream({
         [targetSessionId]: false,
       }));
       try {
-        await sendChatMessage({ sessionId: targetSessionId, message });
+        await sendChatMessage({
+          sessionId: targetSessionId,
+          message,
+          planMode: options?.planMode,
+          skills: options?.skills,
+        });
       } catch (err) {
         activeSendSessionRef.current = null;
         setIsStreaming(false);

@@ -70,14 +70,23 @@ describe("SkillApprovalCard & SkillMentionPopover", () => {
     expect(screen.queryByText("@editorial-brief")).toBeNull();
 
     fireEvent.keyDown(textarea, { key: "Enter" });
-    expect(textarea.value).toBe("@csv-report ");
+    expect(textarea.value).toBe("");
+    expect(screen.getByRole("button", { name: "@csv-report 멘션 제거" })).toBeTruthy();
     expect(onSend).not.toHaveBeenCalled();
+
+    // @plan 내장 모드 선택 및 칩 렌더링 확인
+    fireEvent.change(textarea, {
+      target: { value: "@pl", selectionStart: 3 },
+    });
+    expect(screen.getByText("@plan")).toBeTruthy();
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "@plan 멘션 제거" })).toBeTruthy();
 
     // 검색 결과 0건 상태에서도 Escape 키로 팝오버를 닫을 수 있어야 함
     fireEvent.change(textarea, {
       target: { value: "@zzz", selectionStart: 4 },
     });
-    expect(screen.getByText("일치하는 활성 스킬이 없습니다.")).toBeTruthy();
+    expect(screen.getByText("일치하는 활성 스킬 또는 모드가 없습니다.")).toBeTruthy();
     fireEvent.keyDown(textarea, { key: "Escape" });
     expect(screen.queryByRole("listbox", { name: "스킬 자동완성 목록" })).toBeNull();
   });
@@ -102,5 +111,57 @@ describe("SkillApprovalCard & SkillMentionPopover", () => {
       "editorial-brief"
     );
     expect(applied.nextText).toBe("안녕 @editorial-brief  요청");
+  });
+
+  it("멘션 칩 중복 방지, 한글 설명 필터링, ×/커서 0 백스페이스 삭제 및 칩 단독 전송 차단을 검증한다", () => {
+    const onSend = vi.fn();
+    render(
+      <ChatInput
+        isStreaming={false}
+        previewOpen={false}
+        modelName="Gemini 4 Hydrogen"
+        cachedContentTokenCount={0}
+        activeSkills={[{ name: "csv-report", description: "CSV 요약" }]}
+        onSend={onSend}
+        onAbort={vi.fn()}
+      />
+    );
+
+    const textarea = screen.getByPlaceholderText(
+      /로컬 문서 작업/
+    ) as HTMLTextAreaElement;
+
+    // 1) 한글 설명 키워드(@체크리스트)로 @plan 필터링 및 중복 선택 방지
+    fireEvent.change(textarea, {
+      target: { value: "@체크리스트", selectionStart: 6 },
+    });
+    expect(screen.getByText("@plan")).toBeTruthy();
+    fireEvent.keyDown(textarea, { key: "Enter" });
+
+    fireEvent.change(textarea, {
+      target: { value: "@pl", selectionStart: 3 },
+    });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(screen.getAllByRole("button", { name: "@plan 멘션 제거" })).toHaveLength(1);
+
+    // 2) 칩만 있고 본문 텍스트/첨부 파일이 없으면 전송되지 않음
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+
+    // 3) 본문 텍스트가 있어도 커서가 맨 앞(0, 0)일 때 Backspace로 마지막 칩 제거
+    fireEvent.change(textarea, {
+      target: { value: "본문", selectionStart: 0 },
+    });
+    textarea.setSelectionRange(0, 0);
+    fireEvent.keyDown(textarea, { key: "Backspace" });
+    expect(screen.queryByRole("button", { name: "@plan 멘션 제거" })).toBeNull();
+
+    // 4) × 버튼 클릭으로 스킬 칩 제거
+    fireEvent.change(textarea, {
+      target: { value: "@csv", selectionStart: 4 },
+    });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "@csv-report 멘션 제거" }));
+    expect(screen.queryByRole("button", { name: "@csv-report 멘션 제거" })).toBeNull();
   });
 });

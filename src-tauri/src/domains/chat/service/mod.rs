@@ -8,14 +8,15 @@ use tracing::Instrument;
 
 use crate::clients::gemini;
 use crate::domains::chat::helper::{
-    build_gemini_payload_with_contents, compute_next_context_anchor,
-    format_interview_summary_message, history_to_gemini_contents, mask_message_sensitive,
-    mask_secrets_with_values, parse_interview_questions,
+    build_gemini_payload_with_contents, build_update_plan_function_response,
+    compute_next_context_anchor, format_interview_summary_message, history_to_gemini_contents,
+    mask_message_sensitive, mask_secrets_with_values, normalize_user_message_with_mentions,
+    parse_interview_questions, parse_update_plan_args,
 };
 use crate::domains::chat::model::{
     ChatChunkEvent, ChatDoneEvent, ChatErrorEvent, ChatInterviewRequestPayload, ChatMessage,
-    ChatPreviewTriggerEvent, ChatToolStatusEvent, GetMessagesResponse, InterviewQuestion,
-    ResolveInterviewRequest, RetrySnapshot, ToolMetaEntry,
+    ChatPlanUpdatedPayload, ChatPreviewTriggerEvent, ChatToolStatusEvent, GetMessagesResponse,
+    InterviewQuestion, ResolveInterviewRequest, RetrySnapshot, SessionPlan, ToolMetaEntry,
 };
 use crate::domains::chat::repository;
 use crate::domains::mcp::service::{self as mcp_service, McpApprovalOutcome};
@@ -400,6 +401,8 @@ pub async fn send_chat_message(
     state: &AppState,
     session_id: String,
     message: String,
+    plan_mode: Option<bool>,
+    skills: Option<Vec<String>>,
     trace_id: String,
 ) -> Result<(), AppError> {
     let started = Instant::now();
@@ -446,10 +449,13 @@ pub async fn send_chat_message(
         }
     };
 
-    let (_db_masked, llm_user_message, secret_placeholders) = extract_and_mask_secrets(&message);
+    let (normalized_message, is_plan_mode) =
+        normalize_user_message_with_mentions(&message, plan_mode, skills.as_deref());
+    let (_db_masked, llm_user_message, secret_placeholders) =
+        extract_and_mask_secrets(&normalized_message);
     let db_for_save = state.db.clone();
     let sid_for_save = trimmed_id.clone();
-    let msg_for_save = message.clone();
+    let msg_for_save = normalized_message.clone();
     let limit_n = resolved_settings.context_limit_n as usize;
     let trim_block_m = resolved_settings.context_trim_block_m as usize;
     let blocking_save_span = tracing::Span::current();
@@ -497,9 +503,16 @@ pub async fn send_chat_message(
     } else {
         llm_user_message.clone()
     };
-    let effective_user_prompt =
+    let effective_with_skills =
         skill_service::build_user_message_with_skills(&app, &prompt_base)
             .unwrap_or_else(|_| prompt_base.clone());
+    let effective_user_prompt = if is_plan_mode {
+        format!(
+            "[플랜 모드 지침]\n먼저 update_plan으로 전체 단계를 등록하고, 각 단계를 시작·완료할 때마다 update_plan으로 상태를 갱신하며 진행하라. 모든 단계가 done이 될 때까지 작업을 임의로 중단하지 마라.\n\n{effective_with_skills}"
+        )
+    } else {
+        effective_with_skills
+    };
     if effective_user_prompt != user_msg_content
         && let Some(last_user) = contents
             .iter_mut()
@@ -1299,6 +1312,68 @@ fn spawn_agent_loop_task(params: AgentLoopLaunchParams, span: tracing::Span) {
                                 }));
                             }
                         }
+                    } else if fc.name == "update_plan" {
+                        match execute_update_plan_tool(&app, &db, &sid_for_task, &fc.args).await {
+                            Ok((plan, out)) => {
+                                let done_cnt = plan
+                                    .steps
+                                    .iter()
+                                    .filter(|s| s.status == crate::domains::chat::model::PlanStepStatus::Done)
+                                    .count();
+                                let _ = app.emit(
+                                    "chat:tool_status",
+                                    ChatToolStatusEvent {
+                                        session_id: sid_for_task.clone(),
+                                        tool_name: fc.name.clone(),
+                                        status: "completed".to_string(),
+                                        summary: Some(format!(
+                                            "작업 계획 갱신 ({done_cnt}/{})",
+                                            plan.steps.len()
+                                        )),
+                                    },
+                                );
+                                tool_logs.push(ToolMetaEntry {
+                                    tool_name: fc.name.clone(),
+                                    args: fc.args.clone(),
+                                    success: true,
+                                    output: out.clone(),
+                                });
+                                response_parts.push(json!({
+                                    "functionResponse": {
+                                        "name": fc.name,
+                                        "response": out
+                                    }
+                                }));
+                            }
+                            Err(err) => {
+                                let out = json!({
+                                    "status": "error",
+                                    "code": err.code(),
+                                    "message": err.to_string(),
+                                });
+                                let _ = app.emit(
+                                    "chat:tool_status",
+                                    ChatToolStatusEvent {
+                                        session_id: sid_for_task.clone(),
+                                        tool_name: fc.name.clone(),
+                                        status: "failed".to_string(),
+                                        summary: Some(err.to_string()),
+                                    },
+                                );
+                                tool_logs.push(ToolMetaEntry {
+                                    tool_name: fc.name.clone(),
+                                    args: fc.args.clone(),
+                                    success: false,
+                                    output: out.clone(),
+                                });
+                                response_parts.push(json!({
+                                    "functionResponse": {
+                                        "name": fc.name,
+                                        "response": out
+                                    }
+                                }));
+                            }
+                        }
                     } else {
                         match tool_service::execute_tool_call(
                             &app,
@@ -1922,4 +1997,212 @@ pub async fn resolve_interview(
     }
 
     result
+}
+
+/// `update_plan` 내장 도구를 실행해 검증된 플랜을 `sessions.plan_json`에 저장하고 `chat:plan_updated`를 발행합니다.
+#[tracing::instrument(skip(app, db, args), fields(session_id = %session_id))]
+async fn execute_update_plan_tool(
+    app: &AppHandle,
+    db: &DbPool,
+    session_id: &str,
+    args: &Value,
+) -> Result<(SessionPlan, Value), AppError> {
+    let started = Instant::now();
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %session_id,
+        "execute_update_plan_tool 서비스 시작"
+    );
+
+    let result: Result<(SessionPlan, Value), AppError> = async {
+        let plan = parse_update_plan_args(session_id, args, now_millis())?;
+        let plan_json = serde_json::to_string(&plan)
+            .map_err(|e| AppError::InternalFailed(format!("플랜 직렬화 실패: {e}")))?;
+
+        let db_clone = db.clone();
+        let sid_clone = session_id.to_string();
+        let span = tracing::Span::current();
+        tokio::task::spawn_blocking(move || {
+            let _guard = span.enter();
+            let mut conn = db_clone.lock_conn()?;
+            let tx = conn.transaction()?;
+            repository::update_session_plan_json(&tx, &sid_clone, &plan_json)?;
+            tx.commit()?;
+            Ok::<(), AppError>(())
+        })
+        .await
+        .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))??;
+
+        let _ = app.emit(
+            "chat:plan_updated",
+            ChatPlanUpdatedPayload {
+                session_id: session_id.to_string(),
+                plan: Some(plan.clone()),
+            },
+        );
+
+        let response_value = build_update_plan_function_response(&plan);
+        Ok((plan, response_value))
+    }
+    .await;
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok((plan, _)) => tracing::info!(
+            target: "vellum::service",
+            session_id = %session_id,
+            step_count = plan.steps.len(),
+            elapsed_ms = elapsed_ms,
+            "execute_update_plan_tool 서비스 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::service",
+            session_id = %session_id,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "execute_update_plan_tool 서비스 실패: {err}"
+        ),
+    }
+
+    result
+}
+
+/// 세션에 저장된 작업 계획(`sessions.plan_json`)을 조회합니다.
+#[tracing::instrument(skip(db), fields(session_id = %session_id))]
+pub async fn get_session_plan(db: &DbPool, session_id: &str) -> Result<Option<SessionPlan>, AppError> {
+    let started = Instant::now();
+    let trimmed_id = session_id.trim().to_string();
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %trimmed_id,
+        "get_session_plan 서비스 시작"
+    );
+
+    if trimmed_id.is_empty() {
+        tracing::info!(
+            target: "vellum::service",
+            session_id = %trimmed_id,
+            has_plan = false,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "get_session_plan 서비스 완료"
+        );
+        return Ok(None);
+    }
+
+    let db_clone = db.clone();
+    let sid_for_log = trimmed_id.clone();
+    let span = tracing::Span::current();
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = span.enter();
+        let conn = db_clone.lock_conn()?;
+        let raw_opt = repository::get_session_plan_json(&conn, &trimmed_id)?;
+        let Some(raw) = raw_opt else {
+            return Ok(None);
+        };
+        let parsed: SessionPlan = serde_json::from_str(&raw)
+            .map_err(|e| AppError::DbQueryFailed(format!("저장된 플랜 JSON 파싱 실패: {e}")))?;
+        Ok::<Option<SessionPlan>, AppError>(Some(parsed))
+    })
+    .await
+    .map_err(|e| AppError::InternalFailed(format!("작업 스레드 오류: {e}")))?;
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(plan) => tracing::info!(
+            target: "vellum::service",
+            session_id = %sid_for_log,
+            has_plan = plan.is_some(),
+            elapsed_ms = elapsed_ms,
+            "get_session_plan 서비스 완료"
+        ),
+        Err(err) => tracing::error!(
+            target: "vellum::service",
+            session_id = %sid_for_log,
+            error_code = %err.code(),
+            elapsed_ms = elapsed_ms,
+            "get_session_plan 서비스 실패: {err}"
+        ),
+    }
+
+    result
+}
+
+/// 세션에 저장된 작업 계획(`sessions.plan_json`)을 초기화하고 `chat:plan_updated`를 발행합니다.
+#[tracing::instrument(skip(app, db), fields(session_id = %session_id))]
+pub async fn clear_session_plan(
+    app: &AppHandle,
+    db: &DbPool,
+    session_id: &str,
+) -> Result<(), AppError> {
+    let started = Instant::now();
+    let trimmed_id = session_id.trim().to_string();
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %trimmed_id,
+        "clear_session_plan 서비스 시작"
+    );
+
+    if trimmed_id.is_empty() {
+        tracing::info!(
+            target: "vellum::service",
+            session_id = %trimmed_id,
+            result = "()",
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "clear_session_plan 서비스 완료"
+        );
+        return Ok(());
+    }
+
+    let db_clone = db.clone();
+    let sid_clone = trimmed_id.clone();
+    let span = tracing::Span::current();
+    let db_result = tokio::task::spawn_blocking(move || {
+        let _guard = span.enter();
+        let mut conn = db_clone.lock_conn()?;
+        let tx = conn.transaction()?;
+        repository::clear_session_plan_json(&tx, &sid_clone)?;
+        tx.commit()?;
+        Ok::<(), AppError>(())
+    })
+    .await;
+    match db_result {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => {
+            tracing::error!(
+                target: "vellum::service",
+                session_id = %trimmed_id,
+                error_code = %err.code(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "clear_session_plan 서비스 실패: {err}"
+            );
+            return Err(err);
+        }
+        Err(join_err) => {
+            let err = AppError::InternalFailed(format!("작업 스레드 오류: {join_err}"));
+            tracing::error!(
+                target: "vellum::service",
+                session_id = %trimmed_id,
+                error_code = %err.code(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "clear_session_plan 서비스 실패: {err}"
+            );
+            return Err(err);
+        }
+    }
+
+    let _ = app.emit(
+        "chat:plan_updated",
+        ChatPlanUpdatedPayload {
+            session_id: trimmed_id.clone(),
+            plan: None,
+        },
+    );
+    tracing::info!(
+        target: "vellum::service",
+        session_id = %trimmed_id,
+        result = "()",
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "clear_session_plan 서비스 완료"
+    );
+    Ok(())
 }

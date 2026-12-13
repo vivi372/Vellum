@@ -15,6 +15,8 @@ export interface ChatMessage {
 export interface SendChatMessageRequest {
   sessionId: string;
   message: string;
+  planMode?: boolean;
+  skills?: string[];
 }
 
 /** `abort_chat` 커맨드 요청 페이로드 */

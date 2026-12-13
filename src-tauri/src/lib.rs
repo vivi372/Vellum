@@ -15,7 +15,8 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::domains::chat::controller::{
-    abort_chat, get_messages, resolve_interview, retry_chat, send_chat_message,
+    abort_chat, clear_session_plan, get_messages, get_session_plan, resolve_interview,
+    retry_chat, send_chat_message,
 };
 use crate::domains::mcp::controller::{
     connect_mcp_server, delete_mcp_server, get_mcp_servers, resolve_mcp_approval,
@@ -116,6 +117,8 @@ pub fn run() {
             retry_chat,
             abort_chat,
             get_messages,
+            get_session_plan,
+            clear_session_plan,
             resolve_interview,
             set_session_workspace,
             set_draft_workspace,

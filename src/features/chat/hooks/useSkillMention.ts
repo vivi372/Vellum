@@ -4,20 +4,25 @@ import { useCallback, useMemo, useState } from "react";
 import {
   applySkillMentionSelection,
   detectMentionAtCaret,
-  filterMentionSkills,
+  filterMentionItems,
+  PLAN_MENTION_OPTION,
+  stripMentionTriggerAtCaret,
   type MentionTriggerState,
 } from "../helpers/skillMentionHelper";
+import type { MentionItem } from "../types/plan";
 import type { SkillMentionOption } from "../types/skillApproval";
 
 export interface UseSkillMentionResult {
   mentionOpen: boolean;
   mentionQuery: string;
   filteredSkills: SkillMentionOption[];
+  includePlan: boolean;
   activeIndex: number;
   setActiveIndex: (index: number) => void;
   syncMentionFromInput: (value: string, caretPos: number) => void;
   closeMention: () => void;
   selectMentionSkill: (skill: SkillMentionOption) => void;
+  selectMentionItem: (item: MentionItem) => void;
   handleMentionKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean;
 }
 
@@ -34,16 +39,29 @@ export function useSkillMention(params: {
   skills: SkillMentionOption[];
   value: string;
   onChangeValue: (next: string) => void;
+  onSelectMention?: (item: MentionItem) => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
 }): UseSkillMentionResult {
-  const { skills, value, onChangeValue, textareaRef } = params;
+  const { skills, value, onChangeValue, onSelectMention, textareaRef } = params;
   const [trigger, setTrigger] = useState<MentionTriggerState>(CLOSED_MENTION);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const filteredSkills = useMemo(
-    () => filterMentionSkills(skills, trigger.query),
+  const { skills: filteredSkills, includePlan } = useMemo(
+    () => filterMentionItems(skills, trigger.query),
     [skills, trigger.query]
   );
+
+  const combinedItems = useMemo<MentionItem[]>(() => {
+    const skillItems: MentionItem[] = filteredSkills.map((s) => ({
+      kind: "skill",
+      name: s.name,
+      description: s.description,
+    }));
+    if (includePlan) {
+      skillItems.push(PLAN_MENTION_OPTION);
+    }
+    return skillItems;
+  }, [filteredSkills, includePlan]);
 
   const syncMentionFromInput = useCallback(
     (nextValue: string, caretPos: number) => {
@@ -60,17 +78,16 @@ export function useSkillMention(params: {
     setTrigger(CLOSED_MENTION);
   }, []);
 
-  const selectMentionSkill = useCallback(
-    (skill: SkillMentionOption) => {
+  const selectMentionItem = useCallback(
+    (item: MentionItem) => {
       const el = textareaRef.current;
       const caret = el ? (el.selectionStart ?? value.length) : value.length;
-      const { nextText, nextCaret } = applySkillMentionSelection(
-        value,
-        caret,
-        trigger.startIdx,
-        skill.name
-      );
+      const { nextText, nextCaret } = onSelectMention
+        ? stripMentionTriggerAtCaret(value, caret, trigger.startIdx)
+        : applySkillMentionSelection(value, caret, trigger.startIdx, item.name);
+
       onChangeValue(nextText);
+      onSelectMention?.(item);
       setTrigger(CLOSED_MENTION);
 
       requestAnimationFrame(() => {
@@ -80,7 +97,18 @@ export function useSkillMention(params: {
         }
       });
     },
-    [onChangeValue, textareaRef, trigger.startIdx, value]
+    [onChangeValue, onSelectMention, textareaRef, trigger.startIdx, value]
+  );
+
+  const selectMentionSkill = useCallback(
+    (skill: SkillMentionOption) => {
+      selectMentionItem({
+        kind: "skill",
+        name: skill.name,
+        description: skill.description,
+      });
+    },
+    [selectMentionItem]
   );
 
   const handleMentionKeyDown = useCallback(
@@ -95,44 +123,46 @@ export function useSkillMention(params: {
         return true;
       }
 
-      if (filteredSkills.length === 0) {
+      if (combinedItems.length === 0) {
         return false;
       }
 
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setActiveIndex((prev) => (prev + 1) % filteredSkills.length);
+        setActiveIndex((prev) => (prev + 1) % combinedItems.length);
         return true;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
         setActiveIndex(
-          (prev) => (prev - 1 + filteredSkills.length) % filteredSkills.length
+          (prev) => (prev - 1 + combinedItems.length) % combinedItems.length
         );
         return true;
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        const chosen = filteredSkills[activeIndex] ?? filteredSkills[0];
+        const chosen = combinedItems[activeIndex] ?? combinedItems[0];
         if (chosen) {
-          selectMentionSkill(chosen);
+          selectMentionItem(chosen);
         }
         return true;
       }
       return false;
     },
-    [activeIndex, filteredSkills, selectMentionSkill, trigger.open]
+    [activeIndex, combinedItems, selectMentionItem, trigger.open]
   );
 
   return {
     mentionOpen: trigger.open,
     mentionQuery: trigger.query,
     filteredSkills,
+    includePlan,
     activeIndex,
     setActiveIndex,
     syncMentionFromInput,
     closeMention,
     selectMentionSkill,
+    selectMentionItem,
     handleMentionKeyDown,
   };
 }
