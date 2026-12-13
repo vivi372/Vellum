@@ -911,7 +911,7 @@ pub fn builtin_tool_definitions() -> Vec<ToolDefinition> {
                     },
                     "questions": {
                         "type": "ARRAY",
-                        "description": "사용자에게 제시할 질문 목록 (1~4개 권장)",
+                        "description": "사용자에게 제시할 질문 목록 (필요한 핵심 질문을 빠짐없이 포함)",
                         "items": {
                             "type": "OBJECT",
                             "properties": {

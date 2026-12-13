@@ -179,4 +179,62 @@ describe("InterviewCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "건너뛰기" }));
     expect(onSkip).toHaveBeenCalledWith("req-edge");
   });
+
+  it("질문이 4개를 초과하면 페이지네이션으로 분할 표시하고 페이지 이동 간 입력 상태를 유지한다", () => {
+    const onSubmit = vi.fn();
+    const onSkip = vi.fn();
+    const manyQuestions: InterviewCardItem = {
+      id: "req-paged",
+      sessionId: "s-1",
+      title: "대규모 인터뷰",
+      status: "pending",
+      submittedAnswers: [],
+      questions: [
+        { id: "q1", question: "질문 1", type: "text", required: true },
+        { id: "q2", question: "질문 2", type: "text", required: false },
+        { id: "q3", question: "질문 3", type: "text", required: false },
+        { id: "q4", question: "질문 4", type: "text", required: false },
+        { id: "q5", question: "질문 5", type: "text", required: true },
+        { id: "q6", question: "질문 6", type: "text", required: false },
+      ],
+    };
+
+    render(
+      <InterviewCard
+        interview={manyQuestions}
+        onSubmit={onSubmit}
+        onSkip={onSkip}
+      />
+    );
+
+    expect(screen.getByText("1 / 2 (6문항)")).toBeTruthy();
+    expect(screen.getByText("질문 1")).toBeTruthy();
+    expect(screen.queryByText("질문 5")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("질문 1"), {
+      target: { value: "답변 1" },
+    });
+
+    const submitBtn = screen.getByRole("button", { name: "제출" }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "다음 질문 페이지" }));
+    expect(screen.getByText("2 / 2 (6문항)")).toBeTruthy();
+    expect(screen.getByText("질문 5")).toBeTruthy();
+    expect(screen.queryByText("질문 1")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("질문 5"), {
+      target: { value: "답변 5" },
+    });
+    expect(submitBtn.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "이전 질문 페이지" }));
+    expect((screen.getByLabelText("질문 1") as HTMLInputElement).value).toBe("답변 1");
+
+    fireEvent.click(submitBtn);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][1]).toHaveLength(6);
+    expect(onSubmit.mock.calls[0][1][0].textAnswer).toBe("답변 1");
+    expect(onSubmit.mock.calls[0][1][4].textAnswer).toBe("답변 5");
+  });
 });

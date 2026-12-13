@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useMemo, useState } from "react";
-import { Check, HelpCircle, SkipForward } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, HelpCircle, SkipForward } from "lucide-react";
 import type {
   InterviewAnswer,
   InterviewCardItem,
@@ -21,6 +21,8 @@ interface QuestionDraft {
   useCustom: boolean;
   customText: string;
 }
+
+const QUESTIONS_PER_PAGE = 4;
 
 const EMPTY_DRAFT: QuestionDraft = {
   selectedOptions: [],
@@ -72,7 +74,7 @@ const CompletedInterviewBody: React.FC<CompletedInterviewBodyProps> = ({
   }
 
   return (
-    <div className="space-y-2 text-[12.5px]">
+    <div className="space-y-2 text-[12.5px] max-h-72 overflow-y-auto pr-1">
       {submittedAnswers.map((ans) => (
         <div key={ans.questionId} className="space-y-0.5">
           <div className="font-medium text-[var(--v-ink)]">{ans.question}</div>
@@ -230,6 +232,27 @@ export const InterviewCard: React.FC<InterviewCardProps> = ({
   onSkip,
 }) => {
   const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
+  const [currentPage, setCurrentPage] = useState(0);
+
+  const totalQuestions = interview.questions.length;
+  const totalPages = Math.max(1, Math.ceil(totalQuestions / QUESTIONS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages - 1);
+  const pageStartIndex = safePage * QUESTIONS_PER_PAGE;
+  const visibleQuestions = interview.questions.slice(
+    pageStartIndex,
+    pageStartIndex + QUESTIONS_PER_PAGE
+  );
+  const showPagination = totalPages > 1;
+  const isFirstPage = safePage === 0;
+  const isLastPage = safePage >= totalPages - 1;
+
+  const handlePrevPage = () => {
+    setCurrentPage((prev) => Math.max(0, prev - 1));
+  };
+
+  const handleNextPage = () => {
+    setCurrentPage((prev) => Math.min(totalPages - 1, prev + 1));
+  };
 
   const isSubmitted = interview.status === "submitted";
   const isSkipped = interview.status === "skipped";
@@ -363,12 +386,12 @@ export const InterviewCard: React.FC<InterviewCardProps> = ({
 
       {!isCompleted && (
         <div className="space-y-4 text-[12.5px]">
-          {interview.questions.map((q, qIdx) => (
+          {visibleQuestions.map((q, qIdx) => (
             <InterviewQuestionBlock
               key={q.id}
               interviewId={interview.id}
               question={q}
-              index={qIdx}
+              index={pageStartIndex + qIdx}
               draft={drafts[q.id] ?? EMPTY_DRAFT}
               onSelectSingle={handleSelectSingle}
               onSelectSingleCustom={handleSelectSingleCustom}
@@ -378,25 +401,57 @@ export const InterviewCard: React.FC<InterviewCardProps> = ({
             />
           ))}
 
-          <div className="pt-2 border-t border-[var(--v-border)] flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={resolving}
-              onClick={() => onSkip(interview.id)}
-              className="px-3 py-1.5 text-[11.5px] font-medium border border-[var(--v-border)] hover:border-[var(--v-border-hover)] bg-[var(--v-canvas)] text-[var(--v-ink-body)] rounded-none flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-50"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
-              <span>건너뛰기</span>
-            </button>
-            <button
-              type="button"
-              disabled={resolving || !canSubmit}
-              onClick={handleSubmitClick}
-              className="px-3.5 py-1.5 text-[11.5px] font-medium bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-none flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-50"
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>{resolving ? "제출 중..." : "제출"}</span>
-            </button>
+          <div className="pt-2 border-t border-[var(--v-border)] flex items-center justify-between gap-2 flex-wrap">
+            {showPagination ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isFirstPage}
+                  onClick={handlePrevPage}
+                  aria-label="이전 질문 페이지"
+                  className="px-2 py-1 text-[11px] font-mono border border-[var(--v-border)] hover:border-[var(--v-border-hover)] bg-[var(--v-canvas)] text-[var(--v-ink-body)] rounded-none flex items-center gap-1 transition-colors duration-150 disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>이전</span>
+                </button>
+                <span className="font-mono text-[11px] text-[var(--v-muted)] px-1.5">
+                  {safePage + 1} / {totalPages} ({totalQuestions}문항)
+                </span>
+                <button
+                  type="button"
+                  disabled={isLastPage}
+                  onClick={handleNextPage}
+                  aria-label="다음 질문 페이지"
+                  className="px-2 py-1 text-[11px] font-mono border border-[var(--v-border)] hover:border-[var(--v-border-hover)] bg-[var(--v-canvas)] text-[var(--v-ink-body)] rounded-none flex items-center gap-1 transition-colors duration-150 disabled:opacity-40"
+                >
+                  <span>다음</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                disabled={resolving}
+                onClick={() => onSkip(interview.id)}
+                className="px-3 py-1.5 text-[11.5px] font-medium border border-[var(--v-border)] hover:border-[var(--v-border-hover)] bg-[var(--v-canvas)] text-[var(--v-ink-body)] rounded-none flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-50"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                <span>건너뛰기</span>
+              </button>
+              <button
+                type="button"
+                disabled={resolving || !canSubmit}
+                onClick={handleSubmitClick}
+                className="px-3.5 py-1.5 text-[11.5px] font-medium bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-none flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{resolving ? "제출 중..." : "제출"}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
