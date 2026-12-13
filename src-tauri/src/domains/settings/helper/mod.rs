@@ -66,7 +66,7 @@ pub fn resolve_settings_from_raw(raw: RawSettingsRecord) -> AppSettings {
 
     let max_tool_loop_count = raw
         .max_tool_loop_count
-        .filter(|v| (5..=30).contains(v))
+        .filter(|v| (5..=100).contains(v))
         .unwrap_or(DEFAULT_MAX_TOOL_LOOP_COUNT);
 
     let (context_limit_n, context_trim_block_m) = match (raw.context_limit_n, raw.context_trim_block_m)

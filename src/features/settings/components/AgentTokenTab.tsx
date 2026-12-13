@@ -103,7 +103,7 @@ export const AgentTokenTab: React.FC<AgentTokenTabProps> = ({
               최대 Tool Calling 연속 횟수 상한
             </h3>
             <p className="text-[12px] text-[var(--v-muted)]">
-              무한 루프 및 월간 크레딧 낭비 방지 (권장 15~20회)
+              무한 루프 및 월간 크레딧 낭비 방지 (권장 15~20회, 최대 100회)
             </p>
           </div>
           <span className="font-mono text-[14px] font-semibold text-[var(--v-accent)]">

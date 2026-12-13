@@ -18,7 +18,7 @@ pub struct AppSettings {
     pub system_prompt: String,
     /// 기본 작업 폴더 경로
     pub default_workspace_path: String,
-    /// 에이전트 연속 Tool Calling 최대 반복 횟수 (5..=30)
+    /// 에이전트 연속 Tool Calling 최대 반복 횟수 (5..=100)
     pub max_tool_loop_count: u32,
     /// 컨텍스트 트리밍 상한 N (2 이상)
     pub context_limit_n: u32,
