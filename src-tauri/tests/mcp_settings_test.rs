@@ -383,7 +383,7 @@ fn test_mcp_helpers_and_settings_validation_fallback_merge_and_masking() {
 
     // 유효성 검증 실패 케이스
     let mut bad_loop = valid.clone();
-    bad_loop.max_tool_loop_count = 31;
+    bad_loop.max_tool_loop_count = 101;
     let err = validate_settings(&bad_loop).expect_err("범위 초과 시 실패해야 합니다");
     assert_eq!(err.code(), "SETTINGS_MODAL_INVALID_CONFIG");
 

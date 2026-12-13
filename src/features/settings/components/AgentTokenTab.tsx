@@ -114,7 +114,7 @@ export const AgentTokenTab: React.FC<AgentTokenTabProps> = ({
           aria-label="최대 Tool Calling 연속 횟수 상한"
           type="range"
           min={5}
-          max={30}
+          max={100}
           value={draft.maxToolLoopCount}
           onChange={(e) =>
             onPatchDraft({ maxToolLoopCount: Number(e.target.value) })

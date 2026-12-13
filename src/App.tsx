@@ -52,8 +52,26 @@ interface PendingSendItem {
   reject: (err: unknown) => void;
 }
 
+const THEME_STORAGE_KEY = "vellum_theme";
+
+function readInitialDarkMode(): boolean {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === "dark";
+  } catch {
+    return false;
+  }
+}
+
 function App() {
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(readInitialDarkMode);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, darkMode ? "dark" : "light");
+    } catch {
+      // 스토리지 접근 불가 환경에서는 무시
+    }
+  }, [darkMode]);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [draftWorkspacePath, setDraftWorkspacePath] = useState<string | null>(null);

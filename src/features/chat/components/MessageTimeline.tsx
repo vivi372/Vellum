@@ -62,7 +62,7 @@ const TimelineMessageItem: React.FC<TimelineMessageItemProps> = ({
     const isInterviewSummary = msg.content.startsWith("[인터뷰 응답]");
     return (
       <article className="mb-6 flex justify-end">
-        <div className="max-w-[78%] rounded-xl border border-[var(--v-border)] bg-[var(--v-surface)] px-4 py-3">
+        <div className="max-w-[78%] min-w-0 rounded-xl border border-[var(--v-border)] bg-[var(--v-surface)] px-4 py-3">
           <div className="flex items-center justify-end gap-2.5 mb-1.5">
             <span className="font-mono text-[10.5px] text-[var(--v-muted)]">
               {formattedTime}
@@ -72,11 +72,11 @@ const TimelineMessageItem: React.FC<TimelineMessageItemProps> = ({
             </span>
           </div>
           {isInterviewSummary ? (
-            <div className="text-left">
+            <div className="text-left min-w-0 break-words [overflow-wrap:anywhere]">
               <EditorialMarkdown content={msg.content} />
             </div>
           ) : (
-            <div className="text-[15px] font-medium leading-[1.7] text-[var(--v-ink)] whitespace-pre-wrap text-left">
+            <div className="text-[15px] font-medium leading-[1.7] text-[var(--v-ink)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-left">
               {msg.content}
             </div>
           )}

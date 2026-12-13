@@ -9,7 +9,7 @@ use crate::shared::store::{
 
 /// 설정 값의 도메인 제약 조건을 검증합니다.
 /// - `model`: 'Gemini 4 Hydrogen' 또는 'Gemini 4 Neon'
-/// - `maxToolLoopCount`: 5 이상 30 이하
+/// - `maxToolLoopCount`: 5 이상 100 이하
 /// - `contextLimitN`, `contextTrimBlockM`: 1 <= M < N
 pub fn validate_settings(settings: &AppSettings) -> Result<(), AppError> {
     let model = settings.model.trim();
@@ -19,9 +19,9 @@ pub fn validate_settings(settings: &AppSettings) -> Result<(), AppError> {
         )));
     }
 
-    if !(5..=30).contains(&settings.max_tool_loop_count) {
+    if !(5..=100).contains(&settings.max_tool_loop_count) {
         return Err(AppError::SettingsInvalidConfig(format!(
-            "최대 도구 호출 반복 횟수는 5에서 30 사이여야 합니다 (입력값: {})",
+            "최대 도구 호출 반복 횟수는 5에서 100 사이여야 합니다 (입력값: {})",
             settings.max_tool_loop_count
         )));
     }

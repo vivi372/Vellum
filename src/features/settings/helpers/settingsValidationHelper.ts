@@ -9,9 +9,9 @@ export function validateSettingsDraft(draft: AppSettings): string | null {
   if (
     !Number.isInteger(draft.maxToolLoopCount) ||
     draft.maxToolLoopCount < 5 ||
-    draft.maxToolLoopCount > 30
+    draft.maxToolLoopCount > 100
   ) {
-    return `최대 도구 호출 반복 횟수는 5에서 30 사이의 정수여야 합니다 (입력값: ${draft.maxToolLoopCount})`;
+    return `최대 도구 호출 반복 횟수는 5에서 100 사이의 정수여야 합니다 (입력값: ${draft.maxToolLoopCount})`;
   }
 
   if (
